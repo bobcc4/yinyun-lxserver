@@ -144,23 +144,47 @@ export default {
       source: 'kw',
     }))
   },
+  // Legacy implementation retained for reference; inactive.
+  // filterList2(rawData) {
+  //     // console.log(rawData)
+  //     const list = []
+  //     rawData.forEach(item => {
+  //       if (!item.label) return
+  //       list.push(...item.list.map(item => ({
+  //         play_count: item.play_count && this.formatPlayCount(item.listencnt),
+  //         id: `digest-${item.digest}__${item.id}`,
+  //         author: item.uname,
+  //         name: item.name,
+  //         total: item.total,
+  //         // time: item.publish_time,
+  //         img: formatPic(item.img),
+  //         grade: item.favorcnt && item.favorcnt / 10,
+  //         desc: item.desc,
+  //         source: 'kw',
+  //       })))
+  //     })
+  //     return list
+  //   }
   filterList2(rawData) {
-    // console.log(rawData)
     const list = []
+    const allowedTypes = ['songlist', 'list', 'album']
+    // digest: 5 = list, 8 = songlist, 13 = album, 4 = artist
     rawData.forEach(item => {
-      if (!item.label) return
-      list.push(...item.list.map(item => ({
-        play_count: item.play_count && this.formatPlayCount(item.listencnt),
-        id: `digest-${item.digest}__${item.id}`,
-        author: item.uname,
-        name: item.name,
-        total: item.total,
-        // time: item.publish_time,
-        img: formatPic(item.img),
-        grade: item.favorcnt && item.favorcnt / 10,
-        desc: item.desc,
-        source: 'kw',
-      })))
+      (item.list || []).forEach(item => {
+        if (!allowedTypes.includes(item.type)) return
+        list.push({
+          play_count: item.play_count && this.formatPlayCount(item.listencnt),
+          id: `digest-${item.digest}__${item.id}`,
+          author: item.uname,
+          name: item.name,
+          total: item.total,
+          // time: item.publish_time,
+          img: formatPic(item.img),
+          grade: item.favorcnt && item.favorcnt / 10,
+          desc: item.desc,
+          source: 'kw',
+        })
+      })
     })
     return list
   },
@@ -264,6 +288,8 @@ export default {
         albumName: item.album,
         albumId: item.albumId,
         songmid: item.id,
+        mvId: (item.hasmv == '1' || item.MVFLAG == '1' || item.mvflag == '1') ? String(item.id) : undefined,
+        hasMv: item.hasmv == '1' || item.MVFLAG == '1' || item.mvflag == '1' ? true : undefined,
         source: 'kw',
         interval: formatPlayTime(item.duration),
         img: formatPic(item.albumPic),
@@ -433,6 +459,8 @@ export default {
         albumName: decodeName(item.album),
         albumId: item.albumid,
         songmid: item.id,
+        mvId: (item.hasmv == '1' || item.MVFLAG == '1' || item.mvflag == '1') ? String(item.id) : undefined,
+        hasMv: item.hasmv == '1' || item.MVFLAG == '1' || item.mvflag == '1' ? true : undefined,
         source: 'kw',
         interval: formatPlayTime(parseInt(item.duration)),
         img: formatPic(item.pic || item.albumpic || item.prob_albumpic || (item.web_albumpic_short ? `https://img4.kuwo.cn/star/albumcover/1000${item.web_albumpic_short}` : null)),

@@ -4,12 +4,22 @@ import { formatSingerName } from '../utils'
 
 
 export default {
+  // 每页条数：2026-10-09 串行实测（关键词「周杰伦」，平台报 total=480）。kg 的墙是 page × pagesize ≤ 480，
+  // 不是每页上限，所以每页越小、能拿回的总条数越多：
+  //   200/页 → 2 页 400 条；100/页 → 4 页 400 条；50/页 → 9 页 450 条；30/页 → 16 页 480 条（取满）；
+  //   20/页 → 22 页 440 条（第 22 页首条与上一页相同，已开始回绕，反而不如 30）。
+  // 取 30：多花约 1.2 秒（2.9s → 4.1s）换 450 → 480 条。再撞 try max num 时由异常停止兜住。
   limit: 30,
   total: 0,
   page: 0,
   allPage: 1,
+  // Legacy implementation retained for reference; inactive.
+  // musicSearch(str, page, limit) {
+  //     const searchRequest = httpFetch(`https://songsearch.kugou.com/song_search_v2?keyword=${encodeURIComponent(str)}&page=${page}&pagesize=${limit}&userid=0&clientver=&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0&area_code=1`)
+  //     return searchRequest.promise.then(({ body }) => body)
+  //   }
   musicSearch(str, page, limit) {
-    const searchRequest = httpFetch(`https://songsearch.kugou.com/song_search_v2?keyword=${encodeURIComponent(str)}&page=${page}&pagesize=${limit}&userid=0&clientver=&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0&area_code=1`)
+    const searchRequest = httpFetch(`http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&iscorrection=1&keyword=${encodeURIComponent(str)}&hifiquality=0&pagesize=${limit}&PrivilegeFilter=0&page=${page}`)
     return searchRequest.promise.then(({ body }) => body)
   },
   filterData(rawData) {
@@ -49,10 +59,13 @@ export default {
     }
     return {
       singer: decodeName(formatSingerName(rawData.Singers, 'name')),
-      name: decodeName(rawData.SongName),
+      name: decodeName(rawData.OriSongName ? `${rawData.OriSongName}${rawData.Suffix ? ` ${rawData.Suffix}` : ''}` : rawData.SongName),
       albumName: decodeName(rawData.AlbumName),
       albumId: rawData.AlbumID,
       songmid: rawData.Audioid,
+      albumAudioId: rawData.MixSongID,
+      mvId: rawData.MvHash ? String(rawData.MvHash) : undefined,
+      hasMv: Boolean(rawData.MvHash),
       source: 'kg',
       interval: formatPlayTime(rawData.Duration),
       _interval: rawData.Duration,

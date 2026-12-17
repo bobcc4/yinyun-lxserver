@@ -21,7 +21,7 @@ export default {
           resource: [
             {
               album_audio_id:
-                songInfo.songmid.length == 32 // 修复歌曲ID存储变更导致图片获取失败的问题
+                songInfo.songmid && songInfo.songmid.length == 32 && songInfo.audioId // 修复歌曲ID存储变更导致图片获取失败的问题
                   ? songInfo.audioId.split('_')[0]
                   : songInfo.songmid,
               album_id: songInfo.albumId,
@@ -40,7 +40,7 @@ export default {
     return requestObj.promise.then(({ body }) => {
       if (body.error_code !== 0) return Promise.reject(new Error('图片获取失败'))
       let info = body.data[0].info
-      const img = info.imgsize ? info.image.replace('{size}', info.imgsize[0]) : info.image
+      const img = info.image ? info.image.replace('{size}', '1000') : ''
       if (!img) return Promise.reject(new Error('Pic get failed'))
       return img
     })

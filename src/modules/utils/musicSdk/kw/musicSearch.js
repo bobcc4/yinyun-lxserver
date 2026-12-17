@@ -9,7 +9,11 @@ export default {
   regExps: {
     mInfo: /level:(\w+),bitrate:(\d+),format:(\w+),size:([\w.]+)/,
   },
-  limit: 30,
+  // 每页条数：2026-10-09 本机直调本模块实测（关键词「周杰伦」第 1 页）。
+  // 请求 20/30/50/100/200 都按数返回，请求 300 与 500 时仍只给 200 条 —— 平台侧上限就是 200。
+  // 深页验证：200/页 串行取第 1–18 页有数据、第 19 页返回空；三次实测取回 3600/3400/3600 条
+  // （平台报 total=3600，跨页重复数量本身会浮动），单次耗时 1.8–2.0 秒。
+  limit: 200,
   total: 0,
   page: 0,
   allPage: 1,
@@ -85,6 +89,8 @@ export default {
         //   ? `http://player.kuwo.cn/webmusic/sj/dtflagdate?flag=6&rid=MUSIC_160911.jpg`
         //   : `https://y.gtimg.cn/music/photo_new/T002R500x500M000${info.album.mid}.jpg`
         songmid: songId,
+        mvId: (info.MVFLAG == '1' || info.HASMV == '1') ? songId : undefined,
+        hasMv: info.MVFLAG == '1' || info.HASMV == '1',
         albumId: decodeName(info.ALBUMID || ''),
         interval: Number.isNaN(interval) ? 0 : formatPlayTime(interval),
         albumName: info.ALBUM ? decodeName(info.ALBUM) : '',

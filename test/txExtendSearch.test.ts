@@ -1,39 +1,44 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createSearchRequestBody, extractSearchList, handleAlbumResult, handleSingerResult } from '../src/modules/utils/musicSdk/tx/extendSearch.js'
+import {
+  handleAlbumResult,
+  handleSingerResult,
+  parseSearchResponse,
+} from '../src/modules/utils/musicSdk/tx/extendSearch.js'
+import { zzcSign } from '../src/modules/utils/musicSdk/tx/utils/crypto.js'
 
-test('TX entity search uses the current mobile request contract', () => {
-  const request = createSearchRequestBody('王力宏', 1, 50, 2)
-  assert.equal(request.req.method, 'DoSearchForQQMusicMobile')
-  assert.equal(request.req.param.search_type, 1)
-  assert.equal(request.req.param.query, '王力宏')
-  assert.equal(request.req.param.num_per_page, 50)
-  assert.equal(request.req.param.page_num, 2)
-  assert.equal(request.comm.ct, '11')
+test('TX signed search produces a stable zzc signature', async () => {
+  assert.equal(await zzcSign('{"a":1}'), 'zzc7746109xq501htmv4ipz7c8owlxfpihjm1fd695c7')
+  assert.equal(await zzcSign('{"query":"周杰伦"}'), 'zzcd01dd27o7bhc94y5rowjwmo133r17pred2357df2')
 })
 
-test('TX entity search finds alternate nested result lists', () => {
-  const singer = { singerMID: '001JDzPT3JdvqK', singerName: '王力宏' }
-  const album = { albumMID: '002ElVxf43rOue', albumName: '心中的日月', singerName: '王力宏' }
-  assert.deepEqual(extractSearchList({ req: { data: { body: { item_singer: { items: [singer] } } } } }, 'singer'), [singer])
-  assert.deepEqual(extractSearchList({ req: { data: { body: { alternate: { itemlist: [album] } } } } }, 'album'), [album])
-})
+test('TX singer response keeps platform ids, avatar and total', () => {
+  const parsed = parseSearchResponse({
+    meta: { sum: 42 },
+    body: {
+      singer: {
+        list: [{
+          singerMID: '001JDzPT3JdvqK',
+          singerName: '王力宏',
+          singerPic: 'https://img.test/artist.jpg',
+          albumNum: 76,
+        }],
+      },
+    },
+  }, 'singer')
 
-test('TX singer and album results normalize current response fields', () => {
-  assert.deepEqual(handleSingerResult([{
-    singerMID: '001JDzPT3JdvqK',
-    singerName: '王力宏',
-    singerPic: 'https://img.test/artist.jpg',
-    albumNum: 76,
-  }])[0], {
+  assert.equal(parsed.total, 42)
+  assert.deepEqual(parsed.list, [{
     id: '001JDzPT3JdvqK',
     mid: '001JDzPT3JdvqK',
     name: '王力宏',
     picUrl: 'https://img.test/artist.jpg',
     albumSize: 76,
     source: 'tx',
-  })
+  }])
+})
 
+test('TX album response accepts current and legacy field shapes', () => {
   assert.deepEqual(handleAlbumResult([{
     albummid: '002ElVxf43rOue',
     name: '心中的日月',
@@ -53,4 +58,19 @@ test('TX singer and album results normalize current response fields', () => {
     publishTime: '2004-12-31',
     source: 'tx',
   })
+
+  assert.equal(handleAlbumResult([{
+    albumMID: '002ElVxf43rOue',
+    albumName: '心中的日月',
+    singer_list: [{ name: '王力宏', mid: '001JDzPT3JdvqK' }],
+    song_count: 11,
+  }])[0].artistId, '001JDzPT3JdvqK')
+})
+
+test('TX empty search does not invent a total', () => {
+  assert.deepEqual(parseSearchResponse({ body: { singer: { list: [] } } }, 'singer'), {
+    list: [],
+    total: 0,
+  })
+  assert.deepEqual(handleSingerResult([]), [])
 })

@@ -10,6 +10,9 @@ export const createSignature = (time, str) => {
 }
 
 export default {
+  // 每页条数：2026-10-09 实测（关键词「周杰伦」）。咪咕不按请求给数：请求 20 返回 37 条，
+  // 请求 50/100/200/300 都返回 174 条左右，所以这里保持 20 只是请求占位，
+  // 判断是否到底不能用「返回数 < 请求数」，只能按 allPage 翻页再按 id 去重。
   limit: 20,
   total: 0,
   page: 0,
@@ -112,7 +115,7 @@ export default {
   musicSearch(str, page, limit) {
     const time = Date.now().toString()
     const signData = createSignature(time, str)
-    const searchRequest = httpFetch(`https://jadeite.migu.cn/music_search/v3/search/searchAll?isCorrect=0&isCopyright=1&searchSwitch=%7B%22song%22%3A1%2C%22album%22%3A0%2C%22singer%22%3A0%2C%22tagSong%22%3A1%2C%22mvSong%22%3A0%2C%22bestShow%22%3A1%2C%22songlist%22%3A0%2C%22lyricSong%22%3A0%7D&pageSize=${limit}&text=${encodeURIComponent(str)}&pageNo=${page}&sort=0&sid=USS`, {
+    const searchRequest = httpFetch(`https://jadeite.migu.cn/music_search/v3/search/searchAll?isCorrect=0&isCopyright=1&searchSwitch=%7B%22song%22%3A1%2C%22album%22%3A0%2C%22singer%22%3A0%2C%22tagSong%22%3A1%2C%22mvSong%22%3A1%2C%22bestShow%22%3A1%2C%22songlist%22%3A0%2C%22lyricSong%22%3A0%7D&pageSize=${limit}&text=${encodeURIComponent(str)}&pageNo=${page}&sort=0&sid=USS`, {
       headers: {
         uiVersion: 'A_music_3.6.1',
         deviceId: signData.deviceId,
@@ -173,6 +176,14 @@ export default {
         let img = data.img3 || data.img2 || data.img1 || null
         if (img && !/https?:/.test(data.img3)) img = 'http://d.musicapp.migu.cn' + img
 
+        const mvList = Array.isArray(data.mvList)
+          ? data.mvList.map(m => ({
+              id: String(m.id || ''),
+              copyrightId: String(m.copyrightId || ''),
+              name: String(m.mvName || m.name || ''),
+            })).filter(m => m.id)
+          : []
+
         list.push({
           singer: formatSingerName(data.singerList),
           name: data.name,
@@ -180,6 +191,9 @@ export default {
           albumId: data.albumId,
           songmid: data.songId,
           copyrightId: data.copyrightId,
+          mvId: mvList[0]?.id || undefined,
+          hasMv: mvList.length > 0,
+          mvList: mvList.length ? mvList : undefined,
           source: 'mg',
           interval: formatPlayTime(data.duration),
           img,
@@ -206,6 +220,32 @@ export default {
 
       let list = this.filterData(songResultData.resultList)
       if (list == null) return this.search(str, page, limit, retryNum)
+
+      const mvSongs = Array.isArray(result.mvSongResultData?.result) ? result.mvSongResultData.result : []
+      if (mvSongs.length && list.length) {
+        const norm = s => String(s || '').toLowerCase().replace(/[（(\[【].*?[）)\]】]/g, '').replace(/[\s·・,，.。!！?？:：;；'"‘’“”《》<>\-_/\\]/g, '').trim()
+        for (const song of list) {
+          if (song.hasMv) continue
+          const sName = norm(song.name)
+          const sSinger = norm(song.singer)
+          if (!sName) continue
+          const matchedMvs = []
+          for (const mv of mvSongs) {
+            const mName = norm(mv?.name)
+            const mSinger = norm(Array.isArray(mv?.singers) ? mv.singers.map(x => x.name).join('、') : '')
+            if (!mName || !(mName === sName || mName.includes(sName) || sName.includes(mName))) continue
+            if (sSinger && mSinger && !(mSinger.includes(sSinger) || sSinger.includes(mSinger))) continue
+            for (const m of (mv.mvList || [])) {
+              if (m?.id) matchedMvs.push({ id: String(m.id), copyrightId: String(m.copyrightId || ''), name: String(m.mvName || mv.name || '') })
+            }
+          }
+          if (matchedMvs.length) {
+            song.mvList = matchedMvs
+            song.mvId = matchedMvs[0].id
+            song.hasMv = true
+          }
+        }
+      }
 
       this.total = parseInt(songResultData.totalCount)
       this.page = page

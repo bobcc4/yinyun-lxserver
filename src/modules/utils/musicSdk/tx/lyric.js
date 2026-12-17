@@ -3,10 +3,14 @@ import getMusicInfo from './musicInfo'
 import { decodeQrc } from './qrcDecode'
 
 const songIdMap = new Map()
-const songInfoPromises = new Map()
+const promises = new Map()
+export const decodeLyric = async(lrc, tlrc, rlrc) => ({
+  lyric: await decodeQrc(lrc),
+  tlyric: await decodeQrc(tlrc),
+  rlyric: await decodeQrc(rlrc),
+})
 
 const decodeName = (str = '') => {
-  if (!str) return ''
   return str.replace(/&#(\d+);/g, (_match, dec) => String.fromCharCode(dec))
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
@@ -14,147 +18,6 @@ const decodeName = (str = '') => {
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
 }
-
-const formatTime = (timeMs) => {
-  const ms = timeMs % 1000
-  const totalSeconds = Math.floor(timeMs / 1000)
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  return `[${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(ms).padStart(3, '0')}]`
-}
-
-const removeQrcWrapper = (text = '') => {
-  const content = text.trim()
-  if (!content.startsWith('<')) return content
-  const cdata = content.match(/<!\[CDATA\[([\s\S]*?)\]\]>/)
-  if (cdata) return cdata[1]
-  const attr = content.match(/LyricContent="([\s\S]*)"\s*\/?>/)
-  return attr ? decodeName(attr[1]) : content
-}
-
-const parseQrcMain = (text) => {
-  const lyricLines = []
-  const wordLines = []
-  const lineTime = /^\[(\d+),(\d+)\]/
-  const wordTime = /\((\d+),(\d+)\)/g
-
-  for (const rawLine of removeQrcWrapper(text).replace(/\r/g, '').split('\n')) {
-    const line = rawLine.trim()
-    const header = lineTime.exec(line)
-    if (!header) {
-      if (/^\[(?:ar|ti|al|by|offset):/i.test(line)) lyricLines.push(line)
-      continue
-    }
-
-    const lineStart = Number(header[1])
-    const body = line.slice(header[0].length)
-    let cursor = 0
-    let plainText = ''
-    let wordText = ''
-    let match
-    wordTime.lastIndex = 0
-    while ((match = wordTime.exec(body))) {
-      const word = decodeName(body.slice(cursor, match.index))
-      if (word) {
-        const absoluteStart = Number(match[1])
-        const duration = Math.max(1, Number(match[2]))
-        plainText += word
-        wordText += `<${Math.max(0, absoluteStart - lineStart)},${duration}>${word}`
-      }
-      cursor = match.index + match[0].length
-    }
-    const trailing = decodeName(body.slice(cursor))
-    plainText += trailing
-    wordText += trailing
-    const tag = formatTime(lineStart)
-    if (plainText.trim()) lyricLines.push(`${tag}${plainText}`)
-    if (wordText.includes('<')) wordLines.push(`${tag}${wordText}`)
-  }
-
-  return { lyric: lyricLines.join('\n'), lxlyric: wordLines.join('\n') }
-}
-
-const parseTimedLines = (text) => {
-  const lines = []
-  const lineTime = /^\[(\d+),\d+\]/
-  const standardTime = /^\[([\d:.]+)\]/
-  for (const rawLine of removeQrcWrapper(text).replace(/\r/g, '').split('\n')) {
-    const line = rawLine.trim()
-    const header = lineTime.exec(line)
-    if (header) {
-      const body = decodeName(line.slice(header[0].length).replace(/\(\d+,\d+\)/g, ''))
-      if (body.trim()) lines.push(`${formatTime(Number(header[1]))}${body}`)
-      continue
-    }
-    const standardHeader = standardTime.exec(line)
-    if (standardHeader) {
-      const body = decodeName(line.slice(standardHeader[0].length).replace(/\(\d+,\d+\)/g, ''))
-      if (body.trim()) lines.push(`${standardHeader[0]}${body}`)
-    }
-  }
-  return lines.join('\n')
-}
-
-const parseQrcResult = async (data) => {
-  const [main, trans, roma] = await Promise.all([
-    decodeQrc(data?.lyric || ''),
-    decodeQrc(data?.trans || ''),
-    decodeQrc(data?.roma || ''),
-  ])
-  if (!main) throw new Error('TX QRC decrypt failed')
-  const parsed = parseQrcMain(main)
-  if (!parsed.lyric) throw new Error('TX QRC parse failed')
-  return {
-    ...parsed,
-    tlyric: parseTimedLines(trans),
-    rlyric: parseTimedLines(roma),
-    _lyricKind: parsed.lxlyric ? 'word' : 'line',
-    _lyricProvider: 'tx-qrc',
-  }
-}
-
-const getNumericSongId = async (musicInfo) => {
-  const explicitId = Number(musicInfo?.songId || musicInfo?.id)
-  if (Number.isInteger(explicitId) && explicitId > 0) return explicitId
-  const rawSongmid = musicInfo?.songmid || musicInfo
-  const songmid = typeof rawSongmid === 'string' && rawSongmid.startsWith('tx_') ? rawSongmid.slice(3) : rawSongmid
-  if (!songmid) throw new Error('TX songmid missing')
-  if (songIdMap.has(songmid)) return songIdMap.get(songmid)
-  let promise = songInfoPromises.get(songmid)
-  if (!promise) {
-    promise = getMusicInfo(songmid)
-    songInfoPromises.set(songmid, promise)
-  }
-  try {
-    const detail = await promise
-    const songId = Number(detail?.songId)
-    if (!songId) throw new Error('TX numeric song ID not found')
-    songIdMap.set(songmid, songId)
-    return songId
-  } finally {
-    songInfoPromises.delete(songmid)
-  }
-}
-
-const requestQrc = (songId) => httpFetch('https://u.y.qq.com/cgi-bin/musicu.fcg', {
-  method: 'post',
-  headers: {
-    Referer: 'https://y.qq.com',
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-  },
-  body: {
-    comm: { ct: '19', cv: '1859', uin: '0' },
-    req: {
-      method: 'GetPlayLyricInfo',
-      module: 'music.musichallSong.PlayLyricInfo',
-      param: {
-        format: 'json', crypt: 1, ct: 19, cv: 1873, interval: 0,
-        lrc_t: 0, qrc: 1, qrc_t: 0, roma: 1, roma_t: 0,
-        songID: songId, trans: 1, trans_t: 0, type: -1,
-      },
-    },
-  },
-})
 
 const requestLineLyric = (songmid) => {
   const requestObj = httpFetch(`https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(songmid)}&g_tk=5381&loginUin=0&hostUin=0&format=json&inCharset=utf8&outCharset=utf-8&platform=yqq`, {
@@ -175,34 +38,336 @@ const requestLineLyric = (songmid) => {
   return requestObj
 }
 
-export default {
-  getLyric(musicInfo) {
-    const rawSongmid = musicInfo?.songmid || musicInfo
-    const songmid = typeof rawSongmid === 'string' && rawSongmid.startsWith('tx_') ? rawSongmid.slice(3) : rawSongmid
-    let activeRequest = null
-    let cancelled = false
-    const promise = getNumericSongId(musicInfo)
-      .then(songId => {
-        if (cancelled) throw new Error('Request cancelled')
-        activeRequest = requestQrc(songId)
-        return activeRequest.promise
-      })
-      .then(({ body }) => {
-        if (body?.code != 0 || body?.req?.code != 0 || !body?.req?.data?.lyric) throw new Error('TX QRC request failed')
-        return parseQrcResult(body.req.data)
-      })
-      .catch(qrcError => {
-        if (cancelled) throw qrcError
-        activeRequest = requestLineLyric(songmid)
-        return activeRequest.promise
-      })
+const parseTools = {
+  rxps: {
+    info: /^{"/,
+    lineTime: /^\[(\d+),\d+\]/,
+    lineTime2: /^\[([\d:.]+)\]/,
+    wordTime: /\(\d+,\d+\)/,
+    wordTimeAll: /(\(\d+,\d+\))/g,
+    timeLabelFixRxp: /(?:\.0+|0+)$/,
+  },
+  msFormat(timeMs) {
+    if (Number.isNaN(timeMs)) return ''
+    let ms = (timeMs % 1000).toString().padStart(3, '0')
+    timeMs /= 1000
+    let m = parseInt(timeMs / 60).toString().padStart(2, '0')
+    timeMs %= 60
+    let s = parseInt(timeMs).toString().padStart(2, '0')
+    return `[${m}:${s}.${ms}]`
+  },
+  parseLyric(lrc) {
+    lrc = lrc.trim()
+    lrc = lrc.replace(/\r/g, '')
+    if (!lrc) return { lyric: '', lxlyric: '' }
+    const lines = lrc.split('\n')
 
+    const lxlrcLines = []
+    const lrcLines = []
+
+    for (let line of lines) {
+      line = line.trim()
+      let result = this.rxps.lineTime.exec(line)
+      if (!result) {
+        if (line.startsWith('[offset')) {
+          lxlrcLines.push(line)
+          lrcLines.push(line)
+        }
+        if (this.rxps.lineTime2.test(line)) {
+          // lxlrcLines.push(line)
+          lrcLines.push(line)
+        }
+        continue
+      }
+
+      const startMsTime = parseInt(result[1])
+      const startTimeStr = this.msFormat(startMsTime)
+      if (!startTimeStr) continue
+
+      let words = line.replace(this.rxps.lineTime, '')
+
+      lrcLines.push(`${startTimeStr}${words.replace(this.rxps.wordTimeAll, '')}`)
+
+      let times = words.match(this.rxps.wordTimeAll)
+      if (!times) continue
+      times = times.map(time => {
+        const result = /\((\d+),(\d+)\)/.exec(time)
+        return `<${Math.trunc(Math.max(parseInt(result[1]) - startMsTime, 0))},${result[2]}>`
+      })
+      const wordArr = words.split(this.rxps.wordTime)
+      const newWords = times.map((time, index) => `${time}${wordArr[index]}`).join('')
+      lxlrcLines.push(`${startTimeStr}${newWords}`)
+    }
     return {
-      promise,
-      cancelHttp() {
-        cancelled = true
-        activeRequest?.cancelHttp?.()
-      },
+      lyric: lrcLines.join('\n'),
+      lxlyric: lxlrcLines.join('\n'),
     }
   },
+  parseRlyric(lrc) {
+    lrc = lrc.trim()
+    lrc = lrc.replace(/\r/g, '')
+    if (!lrc) return { lyric: '', lxlyric: '' }
+    const lines = lrc.split('\n')
+
+    const lrcLines = []
+
+    for (let line of lines) {
+      line = line.trim()
+      let result = this.rxps.lineTime.exec(line)
+      if (!result) continue
+
+      const startMsTime = parseInt(result[1])
+      const startTimeStr = this.msFormat(startMsTime)
+      if (!startTimeStr) continue
+
+      let words = line.replace(this.rxps.lineTime, '')
+
+      lrcLines.push(`${startTimeStr}${words.replace(this.rxps.wordTimeAll, '')}`)
+    }
+    return lrcLines.join('\n')
+  },
+  removeTag(str) {
+    return str.replace(/^[\S\s]*?LyricContent="/, '').replace(/"\/>[\S\s]*?$/, '')
+  },
+  getIntv(interval) {
+    if (!interval) return 0
+    if (!interval.includes('.')) interval += '.0'
+    let arr = interval.split(/:|\./)
+    while (arr.length < 3) arr.unshift('0')
+    const [m, s, ms] = arr
+    return parseInt(m) * 3600000 + parseInt(s) * 1000 + parseInt(ms)
+  },
+  fixRlrcTimeTag(rlrc, lrc) {
+    // console.log(lrc)
+    // console.log(rlrc)
+    const rlrcLines = rlrc.split('\n')
+    let lrcLines = lrc.split('\n')
+    // let temp = []
+    let newLrc = []
+    rlrcLines.forEach((line) => {
+      const result = this.rxps.lineTime2.exec(line)
+      if (!result) return
+      const words = line.replace(this.rxps.lineTime2, '')
+      if (!words.trim()) return
+      const t1 = this.getIntv(result[1])
+
+      while (lrcLines.length) {
+        const lrcLine = lrcLines.shift()
+        const lrcLineResult = this.rxps.lineTime2.exec(lrcLine)
+        if (!lrcLineResult) continue
+        const t2 = this.getIntv(lrcLineResult[1])
+        if (Math.abs(t1 - t2) < 100) {
+          newLrc.push(line.replace(this.rxps.lineTime2, lrcLineResult[0]))
+          break
+        }
+        // temp.push(line)
+      }
+      // lrcLines = [...temp, ...lrcLines]
+      // temp = []
+    })
+    return newLrc.join('\n')
+  },
+  fixTlrcTimeTag(tlrc, lrc) {
+    // console.log(lrc)
+    // console.log(tlrc)
+    const tlrcLines = tlrc.split('\n')
+    let lrcLines = lrc.split('\n')
+    // let temp = []
+    let newLrc = []
+    tlrcLines.forEach((line) => {
+      const result = this.rxps.lineTime2.exec(line)
+      if (!result) return
+      const words = line.replace(this.rxps.lineTime2, '')
+      if (!words.trim()) return
+      let time = result[1]
+      if (time.includes('.')) {
+        time += ''.padStart(3 - time.split('.')[1].length, '0')
+      }
+      const t1 = this.getIntv(time)
+
+      while (lrcLines.length) {
+        const lrcLine = lrcLines.shift()
+        const lrcLineResult = this.rxps.lineTime2.exec(lrcLine)
+        if (!lrcLineResult) continue
+        const t2 = this.getIntv(lrcLineResult[1])
+        if (Math.abs(t1 - t2) < 100) {
+          newLrc.push(line.replace(this.rxps.lineTime2, lrcLineResult[0]))
+          break
+        }
+        // temp.push(line)
+      }
+      // lrcLines = [...temp, ...lrcLines]
+      // temp = []
+    })
+    return newLrc.join('\n')
+  },
+  parse(lrc, tlrc, rlrc) {
+    const info = {
+      lyric: '',
+      tlyric: '',
+      rlyric: '',
+      lxlyric: '',
+    }
+    if (lrc) {
+      let { lyric, lxlyric } = this.parseLyric(this.removeTag(lrc))
+      info.lyric = lyric
+      info.lxlyric = lxlyric
+      // console.log(lyric)
+      // console.log(lxlyric)
+    }
+    if (rlrc) info.rlyric = this.fixRlrcTimeTag(this.parseRlyric(this.removeTag(rlrc)), info.lyric)
+    if (tlrc) info.tlyric = this.fixTlrcTimeTag(tlrc, info.lyric)
+    // console.log(info.lyric)
+    // console.log(info.tlyric)
+    // console.log(info.rlyric)
+
+    return info
+  },
 }
+
+export const parseTxLyric = (lrc, tlrc, rlrc) => parseTools.parse(lrc, tlrc, rlrc)
+
+export default {
+  successCode: 0,
+  async getSongId({ songId, songmid }) {
+    if (songId !== undefined && songId !== null && songId !== '') {
+      const numericId = Number(songId)
+      if (Number.isSafeInteger(numericId) && numericId > 0) return numericId
+    }
+    const effectiveMid = songmid || (typeof songId === 'string' && !/^\d+$/.test(songId) ? songId : '')
+    if (songIdMap.has(effectiveMid)) return songIdMap.get(effectiveMid)
+    if (!effectiveMid) throw new Error('QQ song MID unavailable')
+    if (promises.has(effectiveMid)) return promises.get(effectiveMid)
+    const promise = getMusicInfo(effectiveMid).then(info => {
+      if (!info?.songId) throw new Error('QQ song ID unavailable')
+      songIdMap.set(effectiveMid, info.songId)
+      return info.songId
+    })
+    promises.set(effectiveMid, promise)
+    try {
+      return await promise
+    } finally { promises.delete(effectiveMid) }
+  },
+  async parseLyric(lrc, tlrc, rlrc) {
+    const { lyric, tlyric, rlyric } = await decodeLyric(lrc, tlrc, rlrc)
+    return parseTools.parse(lyric, tlyric, rlyric)
+  },
+  getLyric(mInfo, retryNum = 0) {
+    if (typeof mInfo === 'string') mInfo = { songmid: mInfo }
+    else if (typeof mInfo === 'number') mInfo = { songId: mInfo }
+    if (retryNum > 3) return { promise: Promise.reject(new Error('Get lyric failed')), cancelHttp() {} }
+
+    let activeRequest
+    let cancelled = false
+    const result = {
+      cancelHttp() {
+        cancelled = true
+        activeRequest?.cancelHttp()
+      },
+      promise: this.getSongId(mInfo).then(songId => {
+        if (cancelled) throw new Error('Cancel Request')
+        const requestObj = httpFetch('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+          method: 'post',
+          headers: {
+            referer: 'https://y.qq.com',
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.198 Safari/537.36',
+          },
+          body: {
+            comm: {
+              ct: '19',
+              cv: '1859',
+              uin: '0',
+            },
+            req: {
+              method: 'GetPlayLyricInfo',
+              module: 'music.musichallSong.PlayLyricInfo',
+              param: {
+                format: 'json',
+                crypt: 1,
+                ct: 19,
+                cv: 1873,
+                interval: 0,
+                lrc_t: 0,
+                qrc: 1,
+                qrc_t: 0,
+                roma: 1,
+                roma_t: 0,
+                songID: songId,
+                trans: 1,
+                trans_t: 0,
+                type: -1,
+              },
+            },
+          },
+        })
+        activeRequest = requestObj
+        return requestObj.promise.then(({ body }) => {
+          if (cancelled) throw new Error('Cancel Request')
+          if (body.code != this.successCode || body.req?.code != this.successCode) {
+            activeRequest = this.getLyric({ ...mInfo, songId }, ++retryNum)
+            return activeRequest.promise
+          }
+          const data = body.req.data
+          return this.parseLyric(data.lyric, data.trans, data.roma).then(info => {
+            if (!info.lyric) throw new Error('Get lyric failed')
+            return {
+              ...info,
+              _lyricKind: info.lxlyric ? 'word' : 'line',
+              _lyricProvider: 'tx-qrc',
+            }
+          })
+        })
+      }).catch(error => {
+        if (cancelled) throw error
+        const fallbackMid = mInfo.songmid || (typeof mInfo.songId === 'string' && !/^\d+$/.test(mInfo.songId) ? mInfo.songId : '')
+        if (!fallbackMid) throw error
+        activeRequest = requestLineLyric(fallbackMid)
+        return activeRequest.promise
+      }),
+    }
+    return result
+  },
+}
+
+
+// Legacy implementation retained for reference; inactive.
+// import { httpFetch } from '../../request'
+// // import getMusicInfo from './musicInfo'
+//
+// const decodeName = (str = '') => {
+//   if (!str) return ''
+//   return str.replace(/&#(\d+);/g, (match, dec) => {
+//     return String.fromCharCode(dec)
+//   }).replace(/&amp;/g, '&')
+//     .replace(/&lt;/g, '<')
+//     .replace(/&gt;/g, '>')
+//     .replace(/&quot;/g, '"')
+//     .replace(/&apos;/g, "'")
+// }
+//
+// const b64DecodeUnicode = (str) => {
+//   return Buffer.from(str, 'base64').toString('utf8')
+// }
+//
+// export default {
+//   regexps: {
+//     matchLrc: /.+"lyric":"([\w=+/]*)".+/,
+//   },
+//   getLyric(songmid) {
+//     const songId = songmid.songmid || songmid
+//     const requestObj = httpFetch(`https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${songId}&g_tk=5381&loginUin=0&hostUin=0&format=json&inCharset=utf8&outCharset=utf-8&platform=yqq`, {
+//       headers: {
+//         Referer: 'https://y.qq.com/portal/player.html',
+//       },
+//     })
+//     requestObj.promise = requestObj.promise.then(({ body }) => {
+//       if (body.code != 0 || !body.lyric) return Promise.reject(new Error('Get lyric failed'))
+//       return {
+//         lyric: decodeName(b64DecodeUnicode(body.lyric)),
+//         tlyric: decodeName(b64DecodeUnicode(body.trans)),
+//       }
+//     })
+//     return requestObj
+//   },
+// }
+//
