@@ -4684,7 +4684,7 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
       if (pathname === '/api/v1/player/music/comment' && req.method === 'POST') {
         void readBody(req).then(async body => {
           try {
-            let { songInfo, type, page, limit } = JSON.parse(body)
+            let { songInfo, type, page, limit, replyId, cursor } = JSON.parse(body)
             songInfo = normalizeSongInfo(songInfo)
             if (!songInfo || !songInfo.source) {
               console.warn('[Comment] Invalid request body:', body)
@@ -4698,7 +4698,7 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
               throw new Error(`Source ${source} not supported for comments`)
             }
 
-            const method = type === 'hot' ? 'getHotComment' : 'getComment'
+            const method = type === 'reply' ? 'getReplyComment' : (type === 'hot' ? 'getHotComment' : 'getComment')
             console.log(`[Comment] Song: ${songInfo.name}, ID: ${songInfo.songmid}, Source: ${source}`)
 
             if (!musicSdk[source].comment[method]) {
@@ -4706,10 +4706,15 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
               throw new Error(`Method ${method} not supported for source ${source}`)
             }
 
-            const result = await musicSdk[source].comment[method](songInfo, page, limit)
+            const result = type === 'reply'
+              ? await musicSdk[source].comment.getReplyComment(songInfo, replyId, page, limit, cursor)
+              : await musicSdk[source].comment[method](songInfo, page, limit)
             console.log(`[Comment] Success: ${source} - ${result.comments?.length} comments found`)
             res.writeHead(200, { 'Content-Type': 'application/json' })
-            res.end(JSON.stringify(result))
+            res.end(JSON.stringify({
+              ...result,
+              replySupported: Boolean(musicSdk[source].comment.getReplyComment),
+            }))
           } catch (err: any) {
             console.error('[Comment] Error:', err.message)
             res.writeHead(500, { 'Content-Type': 'application/json' })

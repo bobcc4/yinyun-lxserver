@@ -5,10 +5,16 @@ import kg from '../src/modules/utils/musicSdk/kg/index.js'
 import kw from '../src/modules/utils/musicSdk/kw/index.js'
 import mg from '../src/modules/utils/musicSdk/mg/index.js'
 import wy from '../src/modules/utils/musicSdk/wy/index.js'
+import musicSdk from '../src/modules/utils/musicSdk/index.js'
 import txSearch from '../src/modules/utils/musicSdk/tx/extendSearch.js'
 import txMusicSearch from '../src/modules/utils/musicSdk/tx/musicSearch.js'
 import txLyric, { decodeLyric, parseTxLyric } from '../src/modules/utils/musicSdk/tx/lyric.js'
 import { decodeQrc } from '../src/modules/utils/musicSdk/tx/qrcDecode.js'
+
+test('Baidu source is not registered', () => {
+  assert.equal(musicSdk.bd, undefined)
+  assert.equal(musicSdk.sources.some(item => item.id === 'bd'), false)
+})
 
 test('entity search extensions are exposed by kg/kw/mg', () => {
   for (const sdk of [kg, kw, mg]) {

@@ -11650,17 +11650,23 @@ function updateGridItemVisuals(btn, isIncluded) {
 let currentCommentType = 'hot'; // 'hot' or 'new'
 let currentCommentPage = 1;
 let isCommentLoading = false;
+let currentCommentReplySupported = false;
+let commentReplyState = {};
+let currentCommentItemsById = new Map();
 
 // 评论数据缓存
 let lastCommentSongId = null;
 let commentCache = {
-    hot: { pages: {}, total: 0, maxPage: 1 },
-    new: { pages: {}, total: 0, maxPage: 1 }
+    hot: { pages: {}, total: 0, maxPage: 1, replySupported: false },
+    new: { pages: {}, total: 0, maxPage: 1, replySupported: false }
 };
 
 function clearCommentCache() {
-    commentCache.hot = { pages: {}, total: 0, maxPage: 1 };
-    commentCache.new = { pages: {}, total: 0, maxPage: 1 };
+    commentCache.hot = { pages: {}, total: 0, maxPage: 1, replySupported: false };
+    commentCache.new = { pages: {}, total: 0, maxPage: 1, replySupported: false };
+    commentReplyState = {};
+    currentCommentReplySupported = false;
+    currentCommentItemsById.clear();
     const hotCount = document.getElementById('hot-comment-count');
     const newCount = document.getElementById('new-comment-count');
     if (hotCount) hotCount.innerText = '';
@@ -11788,6 +11794,7 @@ async function fetchComments() {
 
     if (cachedPage) {
         console.log(`[Comment] Using cached ${currentCommentType} page ${currentCommentPage}`);
+        currentCommentReplySupported = Boolean(cache.replySupported);
         if (list) list.innerHTML = ''; // 确保清空上一页内容
         renderComments(cachedPage);
         updateCommentCountLabels(cache.total);
@@ -11835,6 +11842,8 @@ async function fetchComments() {
         commentCache[currentCommentType].pages[currentCommentPage] = data.comments;
         commentCache[currentCommentType].total = data.total;
         commentCache[currentCommentType].maxPage = data.maxPage || Math.ceil((data.total || 0) / 20) || 1;
+        commentCache[currentCommentType].replySupported = Boolean(data.replySupported);
+        currentCommentReplySupported = Boolean(data.replySupported);
 
         renderComments(data.comments);
         updateCommentCountLabels(data.total);
@@ -11882,12 +11891,216 @@ function renderComments(comments) {
         return;
     }
 
+    comments.forEach(c => {
+        if (c && c.id !== undefined) currentCommentItemsById.set(String(c.id), c);
+    });
+
     const html = comments.map(c => createCommentItemHTML(c)).join('');
     if (currentCommentPage === 1) {
         list.innerHTML = html;
     } else {
         list.insertAdjacentHTML('beforeend', html);
     }
+}
+
+function getReplyWrapId(commentId) {
+    return `comment-reply-wrap-${encodeURIComponent(String(commentId))}`;
+}
+
+function buildReplySectionHTML(comment) {
+    const key = String(comment.id);
+    const encodedKey = encodeURIComponent(key);
+    const state = commentReplyState[key];
+    const previewReplies = Array.isArray(comment.reply) ? comment.reply : [];
+    const replyNum = typeof comment.replyNum === 'number' && comment.replyNum > 0 ? comment.replyNum : null;
+    const canFetchFromServer = currentCommentReplySupported && Boolean(comment.replyId || comment.id);
+    const hasHiddenPreview = previewReplies.length > 2;
+    const canExpand = canFetchFromServer
+        ? (replyNum !== null ? (replyNum > previewReplies.length || (replyNum > 0 && previewReplies.length === 0)) : previewReplies.length > 0)
+        : hasHiddenPreview;
+
+    if (!state?.expanded && previewReplies.length === 0 && !canExpand) {
+        return '';
+    }
+
+    let itemsToRender = [];
+    let footerHtml = '';
+
+    if (state?.expanded) {
+        itemsToRender = state.replies && state.replies.length > 0 ? state.replies : previewReplies;
+        const totalLabel = state.total || replyNum || itemsToRender.length;
+
+        if (state.loading && itemsToRender.length === 0) {
+            footerHtml = `
+                <div class="flex items-center gap-2 text-xs t-text-muted py-1">
+                    <i class="fas fa-spinner fa-spin text-emerald-500"></i>
+                    <span>正在加载全部回复...</span>
+                </div>
+            `;
+        } else if (state.error) {
+            footerHtml = `
+                <div class="flex items-center gap-3 text-xs py-1">
+                    <span class="text-red-400">加载失败: ${escapeHtmlText(state.error)}</span>
+                    <button type="button" onclick="window.toggleCommentReplies('${encodedKey}', true)" class="text-emerald-600 font-bold hover:underline cursor-pointer">重试</button>
+                    <button type="button" onclick="window.toggleCommentReplies('${encodedKey}')" class="t-text-muted font-bold hover:underline cursor-pointer">收起</button>
+                </div>
+            `;
+        } else {
+            const loadMoreBtn = state.hasMore
+                ? `<button type="button" onclick="window.loadMoreCommentReplies('${encodedKey}')" ${state.loading ? 'disabled' : ''} class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold text-emerald-600 hover:bg-emerald-500/10 transition-colors cursor-pointer disabled:opacity-50">
+                        ${state.loading ? '<i class="fas fa-spinner fa-spin"></i><span>加载中...</span>' : `<span>展开更多回复 (${itemsToRender.length}${totalLabel ? ` / ${totalLabel}` : ''})</span><i class="fas fa-chevron-down text-[10px]"></i>`}
+                   </button>`
+                : '';
+            const collapseBtn = `
+                <button type="button" onclick="window.toggleCommentReplies('${encodedKey}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold t-text-muted hover:text-emerald-600 hover:bg-emerald-500/10 transition-colors cursor-pointer">
+                    <span>收起回复</span>
+                    <i class="fas fa-chevron-up text-[10px]"></i>
+                </button>
+            `;
+            footerHtml = `<div class="flex flex-wrap items-center gap-2 pt-1">${loadMoreBtn}${collapseBtn}</div>`;
+        }
+    } else {
+        itemsToRender = previewReplies.slice(0, 2);
+        if (canExpand) {
+            const countText = replyNum !== null
+                ? `展开 ${replyNum} 条回复`
+                : (previewReplies.length > 2 ? `展开全部 ${previewReplies.length} 条回复` : '展开更多回复');
+            footerHtml = `
+                <div class="pt-0.5">
+                    <button type="button" onclick="window.toggleCommentReplies('${encodedKey}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold text-emerald-600 hover:bg-emerald-500/10 transition-colors cursor-pointer">
+                        <span>${countText}</span>
+                        <i class="fas fa-chevron-down text-[10px]"></i>
+                    </button>
+                </div>
+            `;
+        }
+    }
+
+    const listHtml = itemsToRender.map(r => createCommentItemHTML(r, true)).join('');
+    return `
+        <div class="mt-3 ml-2 pl-4 border-l-2 t-border-main space-y-3.5">
+            ${listHtml}
+            ${footerHtml}
+        </div>
+    `;
+}
+
+function updateReplySectionDOM(commentId) {
+    const wrap = document.getElementById(getReplyWrapId(commentId));
+    const comment = currentCommentItemsById.get(String(commentId));
+    if (!wrap || !comment) return;
+    wrap.innerHTML = buildReplySectionHTML(comment);
+}
+
+async function fetchCommentRepliesPage(comment, page = 1) {
+    const song = getActiveSongInfo();
+    if (!song) return;
+    const key = String(comment.id);
+    const state = commentReplyState[key] || {
+        expanded: true,
+        loading: false,
+        replies: [],
+        total: comment.replyNum || 0,
+        page: 0,
+        maxPage: 1,
+        hasMore: false,
+        nextCursor: null,
+        error: null,
+    };
+
+    state.expanded = true;
+    state.loading = true;
+    state.error = null;
+    commentReplyState[key] = state;
+    updateReplySectionDOM(key);
+
+    try {
+        const response = await fetch('/api/v1/player/music/comment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                songInfo: song,
+                type: 'reply',
+                replyId: comment.replyId || comment.id,
+                page,
+                limit: 20,
+                cursor: page > 1 ? state.nextCursor : undefined,
+            })
+        });
+        if (!response.ok) throw new Error(`API Error: ${response.status}`);
+        const data = await response.json();
+        if (data.error) throw new Error(data.error);
+
+        const incoming = Array.isArray(data.comments) ? data.comments : [];
+        if (page === 1) {
+            state.replies = incoming;
+        } else {
+            const seen = new Set(state.replies.map(r => String(r.id)));
+            for (const item of incoming) {
+                if (!seen.has(String(item.id))) state.replies.push(item);
+            }
+        }
+        state.page = page;
+        state.total = data.total ?? comment.replyNum ?? state.replies.length;
+        state.maxPage = data.maxPage || Math.ceil((state.total || 0) / 20) || state.page;
+        state.nextCursor = data.nextCursor ?? null;
+        state.hasMore = state.page < state.maxPage && incoming.length > 0;
+        if (state.replies.length === 0 && Array.isArray(comment.reply) && comment.reply.length > 0) {
+            state.replies = comment.reply;
+            state.hasMore = false;
+        }
+    } catch (e) {
+        console.error('[Comment] Fetch replies failed:', e);
+        state.error = e.message || '加载失败';
+    } finally {
+        state.loading = false;
+        updateReplySectionDOM(key);
+    }
+}
+
+async function toggleCommentReplies(encodedCommentId, forceRetry = false) {
+    const key = decodeURIComponent(encodedCommentId);
+    const comment = currentCommentItemsById.get(key);
+    if (!comment) return;
+
+    const existing = commentReplyState[key];
+    if (existing?.expanded && !forceRetry) {
+        existing.expanded = false;
+        updateReplySectionDOM(key);
+        return;
+    }
+
+    if (existing?.replies?.length > 0 && !forceRetry) {
+        existing.expanded = true;
+        updateReplySectionDOM(key);
+        return;
+    }
+
+    const canFetchFromServer = currentCommentReplySupported && Boolean(comment.replyId || comment.id);
+    if (!canFetchFromServer) {
+        commentReplyState[key] = {
+            expanded: true,
+            loading: false,
+            replies: Array.isArray(comment.reply) ? comment.reply : [],
+            total: comment.reply?.length || 0,
+            page: 1,
+            maxPage: 1,
+            hasMore: false,
+            error: null,
+        };
+        updateReplySectionDOM(key);
+        return;
+    }
+
+    await fetchCommentRepliesPage(comment, 1);
+}
+
+async function loadMoreCommentReplies(encodedCommentId) {
+    const key = decodeURIComponent(encodedCommentId);
+    const comment = currentCommentItemsById.get(key);
+    const state = commentReplyState[key];
+    if (!comment || !state || state.loading || !state.hasMore) return;
+    await fetchCommentRepliesPage(comment, (state.page || 1) + 1);
 }
 
 function createCommentItemHTML(comment, isReply = false) {
@@ -11900,14 +12113,9 @@ function createCommentItemHTML(comment, isReply = false) {
     const isDefault = avatar.includes('logo.svg') || !comment.avatar;
     const avatarClass = `w-8 h-8 md:w-10 md:h-10 rounded-full shadow-sm hover:scale-110 transition-transform t-bg-main flex-shrink-0 object-cover ${isDefault ? 'dynamic-logo is-placeholder p-1.5' : ''}`;
 
-    let replyHtml = '';
-    if (comment.reply && comment.reply.length > 0) {
-        replyHtml = `
-            <div class="mt-4 ml-2 pl-4 border-l-2 t-border-main space-y-4">
-                ${comment.reply.map(r => createCommentItemHTML(r, true)).join('')}
-            </div>
-        `;
-    }
+    const replyHtml = !isReply
+        ? `<div id="${getReplyWrapId(comment.id)}">${buildReplySectionHTML(comment)}</div>`
+        : '';
 
     return `
         <div class="group flex gap-3 md:gap-4 transition-all animate-fade-in-up">
@@ -12018,6 +12226,8 @@ window.resetAllSettings = resetAllSettings;
 
 // Comment functions
 window.toggleCommentModal = toggleCommentModal;
+window.toggleCommentReplies = toggleCommentReplies;
+window.loadMoreCommentReplies = loadMoreCommentReplies;
 window.switchCommentType = switchCommentType;
 window.refreshComments = refreshComments;
 window.fetchComments = fetchComments;

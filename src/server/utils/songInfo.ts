@@ -45,7 +45,7 @@ export const normalizeSongInfo = (songInfo: any) => {
   songInfo.interval ||= firstValue(raw.interval, songInfo.duration, raw.duration, meta.interval)
 
   if (!songInfo.songmid) {
-    songInfo.songmid = stripSourcePrefix(firstValue(raw.songmid, raw.songId, meta.songId, songInfo.id))
+    songInfo.songmid = stripSourcePrefix(firstValue(raw.songmid, meta.songmid, raw.songId, meta.songId, songInfo.id))
   } else {
     songInfo.songmid = stripSourcePrefix(songInfo.songmid)
   }
@@ -68,13 +68,15 @@ export const normalizeSongInfo = (songInfo: any) => {
       songInfo.albumMid ||= firstValue(raw.albumMid, meta.albumMid)
       const sourceSongId = firstValue(raw.songId, meta.songId)
       const numericSongId = String(sourceSongId || '')
-      if (/^\d+$/.test(numericSongId)) songInfo.songId = numericSongId
+      if (/^\d+$/.test(numericSongId)) songInfo.songId = Number(numericSongId)
       break
     }
 
     case 'mg':
       songInfo.copyrightId ||= firstValue(raw.copyrightId, meta.copyrightId)
       songInfo.lrcUrl ||= firstValue(raw.lrcUrl, meta.lrcUrl)
+      songInfo.mrcUrl ||= firstValue(raw.mrcUrl, meta.mrcUrl)
+      songInfo.trcUrl ||= firstValue(raw.trcUrl, meta.trcUrl)
       if (!songInfo.songId) songInfo.songId = songInfo.songmid
       break
   }
