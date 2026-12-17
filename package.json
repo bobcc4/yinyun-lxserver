@@ -91,5 +91,8 @@
       "config.js"
     ],
     "exec": "npx tsx ./src/index.ts"
+  },
+  "overrides": {
+    "minimatch": "^11.0.13"
   }
 }
