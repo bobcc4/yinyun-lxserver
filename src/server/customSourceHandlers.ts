@@ -18,6 +18,7 @@ import {
     setEnabledSourcePlatforms,
 } from './customSourcePlatformPreferences'
 import { getProxyAgent } from '@/modules/utils/proxy.js'
+import { validateDownloadedScript, validateDownloadedText } from './scriptValidation'
 
 interface StoredSource {
     id: string
@@ -346,7 +347,15 @@ const saveSource = async (
     })
 }
 
-const downloadScript = async (targetUrl: string, depth = 0): Promise<string> => {
+const MAX_REMOTE_TEXT_BYTES = 2 * 1024 * 1024
+
+type DownloadValidator = (raw: Buffer, contentType?: string) => string
+
+const downloadText = async (
+    targetUrl: string,
+    depth: number,
+    validator: DownloadValidator,
+): Promise<string> => {
     if (depth > 5) throw new Error('Too many redirects')
     const parsedUrl = new URL(targetUrl)
     if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
@@ -354,28 +363,68 @@ const downloadScript = async (targetUrl: string, depth = 0): Promise<string> => 
     }
     const protocol = parsedUrl.protocol === 'https:' ? require('https') : require('http')
     const agent = await getProxyAgent(parsedUrl.toString(), 'customSource')
-    return new Promise((resolve, reject) => {
-        const request = protocol.get(parsedUrl, { agent }, (response: any) => {
+    return new Promise<string>((resolve, reject) => {
+        let settled = false
+        const finishResolve = (value: string) => { if (!settled) { settled = true; resolve(value) } }
+        const finishReject = (error: Error) => { if (!settled) { settled = true; reject(error) } }
+
+        const request = protocol.get(parsedUrl, {
+            agent,
+            headers: {
+                'Accept': 'application/javascript,text/javascript,application/json,text/plain,*/*',
+                'Accept-Encoding': 'identity',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            },
+        }, (response: any) => {
             const statusCode = Number(response.statusCode || 0)
             if (statusCode >= 300 && statusCode < 400 && response.headers.location) {
                 response.resume()
-                resolve(downloadScript(new URL(response.headers.location, parsedUrl).toString(), depth + 1))
+                const redirectUrl = new URL(response.headers.location, parsedUrl).toString()
+                resolve(downloadText(redirectUrl, depth + 1, validator))
                 return
             }
             if (statusCode !== 200) {
                 response.resume()
-                reject(new Error(`Failed to download: status code ${statusCode}`))
+                finishReject(new Error(`Failed to download: status code ${statusCode}`))
                 return
             }
+
+            const declaredLength = Number(response.headers['content-length'] || 0)
+            if (Number.isFinite(declaredLength) && declaredLength > MAX_REMOTE_TEXT_BYTES) {
+                response.resume()
+                finishReject(new Error('Remote source payload exceeds the 2 MB limit'))
+                return
+            }
+
             const chunks: Buffer[] = []
-            response.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)))
-            response.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')))
-            response.on('error', reject)
+            let received = 0
+            response.on('data', (chunk: Buffer) => {
+                const buffer = Buffer.from(chunk)
+                received += buffer.length
+                if (received > MAX_REMOTE_TEXT_BYTES) {
+                    request.destroy(new Error('Remote source payload exceeds the 2 MB limit'))
+                    return
+                }
+                chunks.push(buffer)
+            })
+            response.on('end', () => {
+                try {
+                    const contentType = String(response.headers['content-type'] || '')
+                    finishResolve(validator(Buffer.concat(chunks), contentType))
+                } catch (error) {
+                    finishReject(error as Error)
+                }
+            })
+            response.on('aborted', () => finishReject(new Error('Remote source download was aborted')))
+            response.on('error', finishReject)
         })
         request.setTimeout(15000, () => request.destroy(new Error('音源请求超时')))
-        request.on('error', reject)
+        request.on('error', finishReject)
     })
 }
+
+const downloadScript = (targetUrl: string, depth = 0): Promise<string> =>
+    downloadText(targetUrl, depth, validateDownloadedScript)
 
 const sourceIdentityMatches = (source: StoredSource, metadata: Partial<{ name?: string }>, sourceUrl: string) => {
     const remoteName = typeof metadata.name === 'string' ? metadata.name.trim() : ''
@@ -391,7 +440,7 @@ const sourceIdentityMatches = (source: StoredSource, metadata: Partial<{ name?: 
 
 const downloadSourceUpdate = async (targetUrl: string, depth = 0): Promise<{ content?: string, downloadUrl: string, upToDate?: boolean }> => {
     if (depth > 3) throw new Error('音源更新地址循环或跳转次数过多')
-    const content = await downloadScript(targetUrl)
+    const content = await downloadText(targetUrl, 0, validateDownloadedText)
     const info = parseCustomSourceUpdateResponse(content, targetUrl)
     if (!info) return { content, downloadUrl: targetUrl }
     if (info.upToDate) return { downloadUrl: targetUrl, upToDate: true }

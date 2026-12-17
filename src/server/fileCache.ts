@@ -8,6 +8,7 @@ import https from 'https'
 import crypto from 'crypto'
 import { PassThrough } from 'stream'
 import { MusicTagger, MetaPicture } from './musicTagger'
+import { resolveContainedPath } from './pathSafety'
 import { parseLyrics, serializeLyrics, normalizeLyricOutputFormat } from '../utils/lrcTool'
 import type { LyricOutputFormat } from '../utils/lrcTool'
 import { formatPlayTime } from '../common/utils/common'
@@ -2649,12 +2650,11 @@ export const downloadAndCache = async (songInfo: any, url: string, quality?: str
 }
 
 const resolveMusicPath = (root: string, relativePath: string) => {
-    const resolvedRoot = path.resolve(root)
-    const resolvedPath = path.resolve(root, relativePath)
-    if (resolvedPath !== resolvedRoot && !resolvedPath.startsWith(resolvedRoot + path.sep)) {
+    try {
+        return resolveContainedPath(root, relativePath)
+    } catch {
         throw new Error('Invalid music file path')
     }
-    return resolvedPath
 }
 
 export const getCacheFilePath = (
@@ -3004,6 +3004,24 @@ const getAudioContentType = (filePath: string, ext: string) => {
     return extensionMimeTypes[ext] || 'application/octet-stream'
 }
 
+const pipeFileStream = (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    stream: fs.ReadStream,
+) => {
+    const cleanup = () => {
+        if (!stream.destroyed) stream.destroy()
+    }
+    req.once('aborted', cleanup)
+    res.once('close', cleanup)
+    stream.once('error', error => {
+        cleanup()
+        if (!res.headersSent) res.writeHead(500)
+        res.destroy(error)
+    })
+    stream.pipe(res)
+}
+
 export const serveCacheFile = (
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -3031,6 +3049,7 @@ export const serveCacheFile = (
     }
     if (!filePath) { res.writeHead(404); res.end('Not Found'); return }
     const stat = fs.statSync(filePath)
+    if (!stat.isFile()) { res.writeHead(404); res.end('Not Found'); return }
     const ext = path.extname(filePath).toLowerCase()
     const contentType = getAudioContentType(filePath, ext)
     const commonHeaders = {
@@ -3049,7 +3068,7 @@ export const serveCacheFile = (
 
     const range = req.headers.range
     if (range) {
-        const match = range.match(/^bytes=(\d*)-(\d*)$/)
+        const match = range.match(/^bytes=(\d*)-(\d*)$/i)
         if (!match || (!match[1] && !match[2])) {
             res.writeHead(416, { ...commonHeaders, 'Content-Range': `bytes */${stat.size}` })
             res.end()
@@ -3074,10 +3093,10 @@ export const serveCacheFile = (
             'Content-Range': `bytes ${start}-${end}/${stat.size}`,
             'Content-Length': chunksize,
         })
-        fs.createReadStream(filePath, { start, end }).pipe(res)
+        pipeFileStream(req, res, fs.createReadStream(filePath, { start, end }))
     } else {
         res.writeHead(200, { ...commonHeaders, 'Content-Length': stat.size })
-        fs.createReadStream(filePath).pipe(res)
+        pipeFileStream(req, res, fs.createReadStream(filePath))
     }
 }
 

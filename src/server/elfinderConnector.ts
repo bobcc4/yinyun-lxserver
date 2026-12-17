@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import * as crypto from 'crypto'
 import { ZipArchive } from 'archiver'
 import unzipper from 'unzipper'
+import { resolveContainedPath } from './pathSafety'
 
 // elFinder 文件管理器连接器
 export class ElFinderConnector {
@@ -27,20 +28,13 @@ export class ElFinderConnector {
             const tmpPath = Buffer.from(hash.substring(4), 'base64').toString('utf-8')
             const resolved = path.resolve(tmpPath)
             const tmpDir = require('os').tmpdir()
-            if (!resolved.startsWith(tmpDir + path.sep) && resolved !== tmpDir) {
-                throw new Error('Invalid temporary path')
-            }
-            return resolved
+            return resolveContainedPath(tmpDir, resolved)
         }
         try {
             const rawHash = hash.startsWith('l1_') ? hash.substring(3) : hash
             const base64 = rawHash.replace(/-/g, '+').replace(/_/g, '/')
             const relative = Buffer.from(base64, 'base64').toString('utf-8')
-            const resolved = path.resolve(this.root, relative)
-            if (!resolved.startsWith(this.root + path.sep) && resolved !== this.root) {
-                throw new Error('Path traversal detected')
-            }
-            return resolved
+            return resolveContainedPath(this.root, relative)
         } catch {
             return this.root
         }

@@ -14,6 +14,7 @@ const musicSdk = musicSdkRaw as any
 import { initUserApis, callUserApiGetMusicUrl, isSourceSupported, getLoadedApis } from './userApi'
 import * as customSourceHandlers from './customSourceHandlers'
 import * as fileCache from './fileCache'
+import { resolveContainedPath } from './pathSafety'
 import * as serverDownloadQueue from './serverDownloadQueue'
 import * as remasterQueue from './remasterQueue'
 import { createApiV1Handler } from './apiV1'
@@ -961,8 +962,12 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
     })()
     const staticRoot = path.resolve(global.lx.staticPath)
     const servePublicFile = (relativePath: string) => {
-      const filePath = path.resolve(staticRoot, relativePath)
-      if (filePath !== staticRoot && !filePath.startsWith(`${staticRoot}${path.sep}`)) return false
+      let filePath: string
+      try {
+        filePath = resolveContainedPath(staticRoot, relativePath)
+      } catch {
+        return false
+      }
       if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return false
       serveStatic(req, res, filePath)
       return true
