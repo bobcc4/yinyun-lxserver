@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yinyun-admin-v1.5.4';
+const CACHE_NAME = 'yinyun-admin-v2.0.0';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
