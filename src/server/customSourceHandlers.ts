@@ -635,11 +635,13 @@ export async function handleValidate(req: IncomingMessage, res: ServerResponse, 
         if (!script || typeof script !== 'string') throw new Error('Invalid script content')
         const safeInfo = await getScriptInfo(script)
         if (safeInfo.requireUnsafe && !allowUnsafeVM) {
+            const disabledVM = !global.lx.config['system.allowUnsafeVM']
             sendJson(res, 200, {
                 valid: false,
                 error: safeInfo.error,
                 requireUnsafe: true,
-                disabledVM: !global.lx.config['system.allowUnsafeVM'],
+                disabledVM,
+                ...(disabledVM ? { message: '已禁用VM。该脚本需要原生 VM 模式运行，但服务器后台已禁用 VM 模式。' } : {}),
                 metadata: safeInfo.metadata,
             })
             return

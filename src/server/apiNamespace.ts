@@ -3,6 +3,7 @@ export const API_V1_PREFIX = '/api/v1'
 export type ApiNamespace = 'native' | 'admin' | 'player' | 'legacy' | 'none'
 
 export const classifyApiNamespace = (pathname: string): ApiNamespace => {
+  if (pathname === '/api/health') return 'none'
   if (pathname === '/api' || (pathname.startsWith('/api/') && !pathname.startsWith(`${API_V1_PREFIX}/`))) {
     return 'legacy'
   }

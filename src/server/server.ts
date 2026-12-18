@@ -924,6 +924,12 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
     const pathname = urlObj.pathname
     const apiNamespace = classifyApiNamespace(pathname)
 
+    if (pathname === '/api/health' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      res.end(req.method === 'HEAD' ? undefined : '{"status":"ok"}')
+      return
+    }
+
     if (apiNamespace === 'legacy') {
       res.writeHead(410, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
       res.end(JSON.stringify({

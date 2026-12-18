@@ -89,45 +89,68 @@ const validateMusicUrl = async (value: unknown): Promise<string> => {
 }
 
 // 彻底切断与沙箱上下文的联系
-function decontextify(obj: any): any {
+export function decontextify(
+    obj: any,
+    seen: WeakMap<object, any> = new WeakMap<object, any>(),
+    depth = 0,
+    maxDepth = 32
+): any {
     if (obj === null || obj === undefined) return obj
 
     // 非对象直接返回
     if (typeof obj !== 'object') return obj
 
-    // 处理 Buffer (极其重要：使用 Uint8Array 中转以切断 Proxy 链)
+    // 检测循环引用，避免 Proxy / 嵌套对象导致指数级 CPU/内存爆炸
+    if (seen.has(obj)) return seen.get(obj)
+
+    // 限制最大递归深度，避免极端嵌套导致栈溢出
+    if (depth >= maxDepth) return undefined
+
+    // 处理 Buffer：使用 Uint8Array 中转以切断 Proxy 链
     try {
         if (Buffer.isBuffer(obj) || obj instanceof Uint8Array || (obj && obj.constructor && obj.constructor.name === 'Buffer')) {
-            return Buffer.from(Uint8Array.from(obj as any))
+            const buf = Buffer.from(Uint8Array.from(obj as any))
+            seen.set(obj, buf)
+            return buf
         }
     } catch (e) { }
 
     // 处理数组
     if (Array.isArray(obj)) {
+        const arr: any[] = []
+        seen.set(obj, arr)
         try {
-            return obj.map(item => decontextify(item))
+            for (let i = 0; i < obj.length; i++) {
+                try {
+                    arr.push(decontextify(obj[i], seen, depth + 1, maxDepth))
+                } catch (e) {
+                    arr.push(undefined)
+                }
+            }
+            return arr
         } catch (e) {
             return []
         }
     }
 
-    // 处理 Error (增加对沙箱内 Error 的识别)
+    // 处理 Error
     if (obj instanceof Error || (obj && obj.constructor && obj.constructor.name === 'Error')) {
         const err = new Error(obj.message)
         err.stack = obj.stack
+        seen.set(obj, err)
         return err
     }
 
-    // 处理普通对象 (预防 Proxy Traps)
+    // 处理普通对象，防御 Proxy Traps
     try {
-        const newObj: any = {}
-        const keys = Object.keys(obj)
-        for (const key of keys) {
+        const copy: any = {}
+        seen.set(obj, copy)
+        for (const key of Object.keys(obj)) {
             try {
-                newObj[key] = decontextify(obj[key])
+                copy[key] = decontextify(obj[key], seen, depth + 1, maxDepth)
             } catch (e) { }
         }
-        return newObj
+        return copy
     } catch (e) {
         try {
             const str = JSON.stringify(obj)

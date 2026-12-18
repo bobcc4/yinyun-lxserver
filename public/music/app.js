@@ -10295,7 +10295,7 @@ async function handleFileUpload(input) {
         const validation = await validationRes.json();
 
         if (validation.disabledVM) {
-            showError(validation.error || '已禁用VM。当前服务器已禁用 VM 模式。');
+            showError(validation.message || validation.error || '已禁用VM。当前服务器已禁用 VM 模式。');
             input.value = '';
             return;
         }
@@ -10364,7 +10364,7 @@ async function handleUrlImport() {
     if (input === null) return; // 用户取消
 
     const url = input.trim();
-    const filename = url.split('/').pop().split('?')[0] || '';
+    const filename = url.split(/[?#]/)[0].split('/').pop() || '';
     if (!url) {
         showError('请输入链接地址');
         return;
@@ -10396,7 +10396,13 @@ async function handleUrlImport() {
             return;
         }
 
-        let result = await response.json();
+        let result;
+        try {
+            result = await response.json();
+        } catch {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            throw new Error('服务器返回了无效响应');
+        }
 
         if (result.disabledVM) {
             showError(result.message || '已禁用VM');
@@ -10427,10 +10433,18 @@ async function handleUrlImport() {
                     showError('管理员验证校验失败');
                     return;
                 }
-                result = await retryResp.json();
+                try {
+                    result = await retryResp.json();
+                } catch {
+                    if (!retryResp.ok) throw new Error('HTTP ' + retryResp.status);
+                    throw new Error('服务器返回了无效响应');
+                }
                 if (result.disabledVM) {
                     showError(result.message || '已禁用VM');
                     return;
+                }
+                if (!retryResp.ok || result.success === false) {
+                    throw new Error(result.error || 'HTTP ' + retryResp.status);
                 }
             } else {
                 showInfo('已取消导入');
