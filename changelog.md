@@ -44,6 +44,7 @@
 - Subsonic `/rest` 保持不变
 
 ### 升级说明
+- Docker 使用 `bobcc4/yinyun-lxserver:latest`，固定版本标签为 `bobcc4/yinyun-lxserver:v2.0.0`。
 - 数据目录结构无变化，可继续保留原有 `/server/data`、`/server/logs`、`/server/cache` 和 `/server/music` 挂载。
 - 升级后请优先检查第三方客户端的 API 基础路径，避免继续使用 `/api/v1`。
 
