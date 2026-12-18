@@ -13279,6 +13279,20 @@ document.addEventListener('click', initAudioEngine, { once: true });
 let searchTipsDebounceTimer = null;
 let currentSelectedTipIndex = -1;
 let currentTipAbortController = null;
+let searchTipsPress = null;
+function clearSearchTipPress() {
+    if (!searchTipsPress) return;
+    searchTipsPress.item?.classList.remove('t-bg-muted');
+    searchTipsPress = null;
+}
+function chooseSearchTip(tip) {
+    const input = document.getElementById('search-input');
+    if (!input || !tip) return;
+    input.value = tip;
+    hideSearchSuggestions();
+    input.blur?.();
+    doSearch();
+}
 
 function initSearchTips() {
     const searchInput = document.getElementById('search-input');
@@ -13334,6 +13348,48 @@ function initSearchTips() {
         }
     });
 
+    suggestionsContainer.addEventListener('pointerdown', (event) => {
+        const item = event.target?.closest?.('.search-tip-item');
+        if (!item || !event.isPrimary || event.button !== 0) return;
+        clearSearchTipPress();
+        searchTipsPress = {
+            id: event.pointerId,
+            item,
+            x: event.clientX,
+            y: event.clientY,
+            moved: false,
+            pendingTips: null,
+        };
+        item.classList.add('t-bg-muted');
+        event.preventDefault();
+    });
+
+    const trackPressMovement = (event) => {
+        if (event.pointerId !== searchTipsPress?.id) return;
+        if (Math.hypot(event.clientX - searchTipsPress.x, event.clientY - searchTipsPress.y) > 10) {
+            searchTipsPress.moved = true;
+            searchTipsPress.item.classList.remove('t-bg-muted');
+        }
+    };
+    const finishPress = (event) => {
+        if (!searchTipsPress || event.pointerId !== searchTipsPress.id) return;
+        trackPressMovement(event);
+        const { item, moved, pendingTips } = searchTipsPress;
+        clearSearchTipPress();
+        if (event.type === 'pointerup' && !moved &&
+            document.elementFromPoint(event.clientX, event.clientY)?.closest('.search-tip-item') === item) {
+            chooseSearchTip(item.dataset.tip);
+        } else if (document.activeElement !== searchInput) {
+            hideSearchSuggestions();
+        } else if (pendingTips) {
+            renderSearchTips(pendingTips);
+        }
+    };
+    document.addEventListener('pointermove', trackPressMovement);
+    document.addEventListener('pointerup', finishPress);
+    document.addEventListener('pointercancel', finishPress);
+    window.addEventListener('blur', () => { if (searchTipsPress) hideSearchSuggestions(); });
+
     document.addEventListener('click', (e) => {
         if (!searchInput.contains(e.target) && !suggestionsContainer.contains(e.target)) {
             hideSearchSuggestions();
@@ -13380,8 +13436,13 @@ function renderSearchTips(tips) {
     if (!container || !list || !input) return;
 
     // 如果输入框已失去焦点（除非是操作建议列表），或者已经触发了正式搜索，则不再渲染
-    if (document.activeElement !== input) {
+    if (!searchTipsPress && document.activeElement !== input) {
         container.classList.add('hidden');
+        return;
+    }
+
+    if (searchTipsPress) {
+        searchTipsPress.pendingTips = tips;
         return;
     }
 
@@ -13396,12 +13457,11 @@ function renderSearchTips(tips) {
     tips.forEach((tip, index) => {
         const div = document.createElement('div');
         div.className = 'search-tip-item px-4 py-2.5 hover:t-bg-muted cursor-pointer transition-colors text-sm flex items-center gap-3';
+        div.dataset.tip = tip;
         div.innerHTML = `<i class="fas fa-search t-text-muted text-xs"></i><span class="truncate">${tip}</span>`;
         div.onclick = (e) => {
-            e.stopPropagation(); // 防止触发 document click
-            input.value = tip;
-            hideSearchSuggestions();
-            doSearch();
+            e.stopPropagation();
+            if (e.detail === 0) chooseSearchTip(tip);
         };
         list.appendChild(div);
     });
@@ -13410,6 +13470,7 @@ function renderSearchTips(tips) {
 }
 
 function hideSearchSuggestions() {
+    clearSearchTipPress();
     const container = document.getElementById('search-suggestions');
     if (container) container.classList.add('hidden');
     currentSelectedTipIndex = -1;

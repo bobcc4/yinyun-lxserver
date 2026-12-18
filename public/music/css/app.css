@@ -1034,3 +1034,50 @@ aside {
     .playlist-sidebar-row:focus-within .playlist-more,
     .playlist-more[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
 }
+
+/* Mobile playlist detail: one vertical scroller, compact hero and touch-aware collapse */
+@media (max-width: 767px) {
+    #sl-detail-scroll {
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+        overflow-anchor: none;
+        -webkit-overflow-scrolling: touch;
+    }
+    #sl-detail-track-section {
+        flex: none;
+        overflow: visible;
+    }
+    #sl-detail-list {
+        flex: none;
+        overflow: visible;
+        padding-bottom: 1.5rem;
+        -webkit-mask-image: none;
+        mask-image: none;
+    }
+    #sl-detail-header {
+        max-height: none;
+    }
+    #sl-detail-header.is-collapsed {
+        max-height: 0 !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        border-bottom-width: 0 !important;
+    }
+    #sl-detail-header > div {
+        padding: 16px 14px 14px;
+    }
+    #sl-detail-cover {
+        width: 6rem;
+        height: 6rem;
+        border-radius: 14px;
+    }
+    #sl-detail-name {
+        font-size: 1.125rem;
+        line-height: 1.35;
+        margin-bottom: 0.375rem;
+    }
+    #sl-detail-desc {
+        padding: 0.5rem 0.625rem;
+    }
+}

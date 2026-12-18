@@ -203,6 +203,9 @@ window.SongListManager = (function () {
         const listContainer = document.getElementById('sl-detail-list');
 
         if (page === 1) {
+            setSlDetailHeaderCollapsed(false);
+            const detailScroller = document.getElementById('sl-detail-scroll');
+            if (detailScroller) detailScroller.scrollTop = 0;
             detailView.classList.remove('hidden');
             setTimeout(() => detailView.classList.remove('translate-x-full'), 10);
             listContainer.innerHTML = '<div class="flex items-center justify-center py-20"><i class="fas fa-spinner fa-spin text-4xl text-emerald-500"></i></div>';
@@ -821,26 +824,70 @@ function formatPlayCount(count) {
     return count;
 }
 
+let slDetailManualToggleUntil = 0;
+let slDetailScrollRaf = null;
+let slDetailTouchActive = false;
+let slDetailScrollBound = false;
+
 /**
- * Toggle the visibility of the song list detail header (cover, description, etc.)
- * to allow more space for the song list itself.
+ * Keep the mobile playlist hero compact without adding a second toolbar:
+ * the existing top bar remains the always-visible mini control.
  */
-function toggleSlDetailHeader() {
+function setSlDetailHeaderCollapsed(collapsed) {
     const header = document.getElementById('sl-detail-header');
     const icon = document.getElementById('sl-detail-collapse-icon');
     if (!header || !icon) return;
 
-    const isCollapsed = header.classList.contains('is-collapsed');
-
-    if (isCollapsed) {
-        // Restore
-        header.classList.remove('is-collapsed', 'max-h-0', 'opacity-0', 'py-0', 'border-b-0', 'pointer-events-none');
-        header.classList.add('max-h-[1000px]', 'p-4', 'md:p-6', 'border-b');
-        icon.style.transform = 'rotate(0deg)';
-    } else {
-        // Collapse
+    if (collapsed) {
         header.classList.remove('max-h-[1000px]', 'p-4', 'md:p-6', 'border-b');
         header.classList.add('is-collapsed', 'max-h-0', 'opacity-0', 'py-0', 'border-b-0', 'pointer-events-none');
         icon.style.transform = 'rotate(180deg)';
+    } else {
+        header.classList.remove('is-collapsed', 'max-h-0', 'opacity-0', 'py-0', 'border-b-0', 'pointer-events-none');
+        header.classList.add('max-h-[1000px]', 'p-4', 'md:p-6', 'border-b');
+        icon.style.transform = 'rotate(0deg)';
     }
+}
+
+function toggleSlDetailHeader() {
+    const header = document.getElementById('sl-detail-header');
+    if (!header) return;
+    setSlDetailHeaderCollapsed(!header.classList.contains('is-collapsed'));
+    slDetailManualToggleUntil = Date.now() + 1200;
+}
+
+function initSongListDetailScroll() {
+    if (slDetailScrollBound) return;
+    const scroller = document.getElementById('sl-detail-scroll');
+    if (!scroller) return;
+    slDetailScrollBound = true;
+
+    const isMobile = () => window.matchMedia?.('(max-width: 767px)').matches;
+    const update = () => {
+        slDetailScrollRaf = null;
+        if (!isMobile() || slDetailTouchActive || Date.now() < slDetailManualToggleUntil) return;
+        const header = document.getElementById('sl-detail-header');
+        if (!header) return;
+        const collapsed = header.classList.contains('is-collapsed');
+        if (scroller.scrollTop > 40 && !collapsed) setSlDetailHeaderCollapsed(true);
+        else if (scroller.scrollTop <= 4 && collapsed) setSlDetailHeaderCollapsed(false);
+    };
+    const schedule = () => {
+        if (slDetailScrollRaf == null) slDetailScrollRaf = requestAnimationFrame(update);
+    };
+
+    scroller.addEventListener('scroll', schedule, { passive: true });
+    scroller.addEventListener('touchstart', () => { slDetailTouchActive = true; }, { passive: true });
+    const finishTouch = () => {
+        slDetailTouchActive = false;
+        setTimeout(schedule, 120);
+    };
+    scroller.addEventListener('touchend', finishTouch, { passive: true });
+    scroller.addEventListener('touchcancel', finishTouch, { passive: true });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initSongListDetailScroll, { once: true });
+} else {
+    initSongListDetailScroll();
 }

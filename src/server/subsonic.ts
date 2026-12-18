@@ -42,6 +42,10 @@ class SubsonicHandler {
     // 在线全网搜索歌曲缓存 (ID -> MusicInfo)，确保后续 getSong / getCoverArt / getLyrics 能精准查到歌曲元数据
     private onlineSongCache = new Map<string, LX.Music.MusicInfo>()
 
+    // Subsonic 客户端快速切歌时可能并发请求同一首歌曲。共享同一个解析 Promise，
+    // 避免多个请求同时触发音源取链、探测或下载任务。
+    private streamResolveInFlight = new Map<string, Promise<any>>()
+
     // 本地文件索引可能需要递归扫描两个存储根目录。共享这个快照，避免
     // 音流连续请求 getSong/stream 时为每一首歌重复扫描磁盘。
     private localMusicSnapshots = new Map<string, {
@@ -199,7 +203,8 @@ class SubsonicHandler {
         return str
     }
 
-    private sendError(res: http.ServerResponse, code: number, message: string, format: string) {
+    private sendError(res: http.ServerResponse, code: number, message: string, format: string, httpStatus = 200) {
+        res.statusCode = httpStatus
         if (format === 'json') {
             res.setHeader('Content-Type', 'application/json; charset=utf-8')
             res.end(JSON.stringify({
@@ -1166,13 +1171,17 @@ class SubsonicHandler {
             musics = this.preferDownloadedMusic(musics, await this.getLocalMusicItems(username))
         }
 
+        const totalSongs = musics.length
+        const offset = Math.max(0, parseInt(params.get('offset') || '0', 10) || 0)
+        const size = Math.max(0, parseInt(params.get('size') || '0', 10) || 0)
+        const pagedMusics = size > 0 ? musics.slice(offset, offset + size) : musics.slice(offset)
         const playlistMeta = {
             id,
             name: listName,
             comment: '',
             owner: username,
             public: false,
-            songCount: musics.length,
+            songCount: totalSongs,
             duration: musics.reduce((sum: number, m: any) => sum + this.parseDuration(m.interval), 0),
             created: new Date().toISOString(),
             changed: new Date().toISOString(),
@@ -1183,7 +1192,7 @@ class SubsonicHandler {
             return this.sendResponse(res, {
                 playlist: {
                     ...playlistMeta,
-                    entry: musics.map((m: LX.Music.MusicInfo) => this.musicToSongFlat(m, id, undefined, isStarred(m))),
+                    entry: pagedMusics.map((m: LX.Music.MusicInfo) => this.musicToSongFlat(m, id, undefined, isStarred(m))),
                 },
             }, format)
         }
@@ -1192,7 +1201,7 @@ class SubsonicHandler {
             playlist: {
                 attrs: playlistMeta,
                 children: {
-                    entry: musics.map((m: LX.Music.MusicInfo) => this.musicToSongXml(m, id, undefined, isStarred(m))),
+                    entry: pagedMusics.map((m: LX.Music.MusicInfo) => this.musicToSongXml(m, id, undefined, isStarred(m))),
                 },
             },
         }, format)
@@ -2613,17 +2622,51 @@ class SubsonicHandler {
     }
 
     private getStreamFormat(params: URLSearchParams) {
+        const requestedFormat = String(params.get('format') || '').trim().toLowerCase()
         const maxBitRateParam = params.get('maxBitRate') ?? params.get('maxBitrate')
         const maxBitRate = parseInt(maxBitRateParam || '0')
         let quality = 'flac'
-        if (maxBitRate > 0 && maxBitRate < 320) {
+        // 客户端显式指定 format 时优先尊重容器，避免 Amperfy 等客户端拿到
+        // 与 song.suffix 不一致的 flac 响应。
+        if (requestedFormat === 'flac') {
+            quality = 'flac'
+        } else if (requestedFormat && ['mp3', 'aac', 'opus', 'ogg'].includes(requestedFormat)) {
+            quality = '320k'
+        } else if (maxBitRate > 0 && maxBitRate < 320) {
             quality = '128k'
         } else if (maxBitRate >= 320 && maxBitRate < 1000) {
             quality = '320k'
         }
         return {
             quality,
-            contentType: quality === 'flac' ? 'audio/flac' : 'audio/mpeg',
+            contentType: getAudioQualityFormat(quality).contentType,
+        }
+    }
+
+    /** 音源返回的时长可能只在直链参数或 result.songInfo 中，回填后供后续 getSong 使用。 */
+    private backfillStreamDuration(musicInfo: any, result: any, params: URLSearchParams) {
+        if (this.parseDuration(musicInfo?.interval) > 0) return
+        const parseSeconds = (value: unknown) => {
+            if (value === undefined || value === null || value === '') return 0
+            const text = String(value).trim()
+            if (!text) return 0
+            if (text.includes(':')) return this.parseDuration(text)
+            const number = Number(text)
+            if (!Number.isFinite(number) || number <= 0) return 0
+            return Math.round(number > 1000 ? number / 1000 : number)
+        }
+        let seconds = parseSeconds(result?.songInfo?.interval)
+        if (!seconds) seconds = parseSeconds(params.get('length') || params.get('duration'))
+        if (!seconds && result?.url) {
+            try {
+                const url = new URL(String(result.url))
+                seconds = parseSeconds(url.searchParams.get('ttime') || url.searchParams.get('length') || url.searchParams.get('duration'))
+            } catch { /* ignore malformed URL */ }
+        }
+        if (seconds > 0) {
+            musicInfo.interval = String(seconds)
+            musicInfo.meta = { ...(musicInfo.meta || {}), interval: String(seconds) }
+            this.cacheOnlineSong(musicInfo)
         }
     }
 
@@ -2761,18 +2804,25 @@ class SubsonicHandler {
                 }
             }
 
-            const result = await getPlaybackResolver()(musicInfo, quality, username, true, {
-                allowPlatformSwitch: true,
-                allowApiSwitch: true,
-            })
+            const resolveKey = `${username}|${source}|${songmid}|${quality}`
+            let resolveTask = this.streamResolveInFlight.get(resolveKey)
+            if (!resolveTask) {
+                resolveTask = getPlaybackResolver()(musicInfo, quality, username, true, {
+                    allowPlatformSwitch: true,
+                    allowApiSwitch: true,
+                }).finally(() => this.streamResolveInFlight.delete(resolveKey))
+                this.streamResolveInFlight.set(resolveKey, resolveTask)
+            }
+            const result = await resolveTask
 
             if (result && result.url) {
+                this.backfillStreamDuration(musicInfo, result, params)
                 return this.proxyAudioStream(req, res, result.url, getAudioQualityFormat(result.quality).contentType)
             } else {
-                return this.sendError(res, 0, 'Could not resolve music URL', format)
+                return this.sendError(res, 0, 'Could not resolve music URL', format, 502)
             }
         } catch (err: any) {
-            return this.sendError(res, 0, err.message || 'Stream error', format)
+            return this.sendError(res, 0, err.message || 'Stream error', format, 502)
         }
     }
 
