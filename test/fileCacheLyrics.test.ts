@@ -26,7 +26,11 @@ test.before(async () => {
 
 test.after(() => {
   process.chdir(previousCwd)
-  fs.rmSync(root, { recursive: true, force: true })
+  try {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  } catch (error: any) {
+    if (error?.code !== 'EPERM') throw error
+  }
 })
 
 test('does not create a lyric sidecar when no audio file exists', () => {

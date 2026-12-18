@@ -9,9 +9,9 @@ test('redacts credentials and tokens from access log URLs', () => {
 })
 
 test('keeps non-sensitive access log parameters available for diagnostics', () => {
-  const url = sanitizeAccessUrl('/api/v1/player/music/search?source=tx&name=%E5%A4%9C%E6%9B%B2&page=1')
+  const url = sanitizeAccessUrl('/api/player/music/search?source=tx&name=%E5%A4%9C%E6%9B%B2&page=1')
 
-  assert.equal(url, '/api/v1/player/music/search?source=tx&name=%E5%A4%9C%E6%9B%B2&page=1')
+  assert.equal(url, '/api/player/music/search?source=tx&name=%E5%A4%9C%E6%9B%B2&page=1')
 })
 
 test('redacts credentials embedded in diagnostic text', () => {

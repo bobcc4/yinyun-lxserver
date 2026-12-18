@@ -104,7 +104,7 @@ export const cacheProgress: Map<string, { progress: number; status: string; tota
 export const activeTasks: Map<string, Array<{ songKey: string, controller: AbortController }>> = new Map()
 
 // [新增] 歌词获取钩子：由 server.ts 在启动时注入，避免 fileCache 直接依赖 musicSdk
-// 调用时会通过 /api/v1/player/music/lyric 接口逻辑（先查本地 .lrc 缓存，再去源站）获取歌词文本
+// 调用时会通过 /api/player/music/lyric 接口逻辑（先查本地 .lrc 缓存，再去源站）获取歌词文本
 type LyricData = {
     lyric?: string
     lrc?: string
@@ -1793,7 +1793,7 @@ export const checkCache = (songInfo: any, username?: string, isLyricCheck: boole
                         foundIn: normalizedUsername,
                         quality: cached.quality,
                         folder: folder,
-                        url: `/api/v1/player/music/cache/file/${encodeURIComponent(normalizedUsername)}/${encodeURIComponent(fileName)}?folder=${folder}`
+                        url: `/api/player/music/cache/file/${encodeURIComponent(normalizedUsername)}/${encodeURIComponent(fileName)}?folder=${folder}`
                     }
                 } else {
                     // Stale index entry, cleanup
@@ -1846,7 +1846,7 @@ export const checkCache = (songInfo: any, username?: string, isLyricCheck: boole
                             foundIn: normalizedUsername,
                             quality: cachedAny.quality,
                             folder: folder,
-                            url: `/api/v1/player/music/cache/file/${encodeURIComponent(normalizedUsername)}/${encodeURIComponent(fileName)}?folder=${folder}`
+                            url: `/api/player/music/cache/file/${encodeURIComponent(normalizedUsername)}/${encodeURIComponent(fileName)}?folder=${folder}`
                         }
                     }
                 }

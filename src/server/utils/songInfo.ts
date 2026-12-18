@@ -14,7 +14,7 @@ export const getAlbumArtist = (songInfo: any, fallback?: unknown) => {
 }
 
 /**
- * Normalizes SDK songs, saved playlist entries, and /api/v1 track wrappers to
+ * Normalizes SDK songs, saved playlist entries, and /api track wrappers to
  * the canonical root fields consumed by source resolution.
  */
 export const normalizeSongInfo = (songInfo: any) => {

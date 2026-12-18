@@ -29,7 +29,9 @@
 **音云（Yinyun）** 是一个洛雪魔改的，面向私有部署的音乐服务器，内置 Web 播放器、下载与本地曲库管理，支持独立 Windows 客户端账户快照和 Subsonic 客户端。
 
 > [!IMPORTANT]
-> v1.5.0 调整了固定访问入口：根地址 `/` 为 Web 播放器，管理后台为 `/admin`，旧 `/music` 网页入口已删除。`/api/v1`、Subsonic `/rest` 以及 `/server/music` 音频持久化目录不受影响。
+> v1.5.0 调整了固定访问入口：根地址 `/` 为 Web 播放器，管理后台为 `/admin`，旧 `/music` 网页入口已删除。`/api`、Subsonic `/rest` 以及 `/server/music` 音频持久化目录不受影响。
+>
+> v2.0.0 将服务端 API 前缀由 `/api/v1` 统一迁移为 `/api`；旧版客户端需要更新基础路径。
 
 ## 项目地址与推荐使用方式
 
@@ -43,7 +45,7 @@
 使用 Lucky 等工具进行反向代理时，请将上游指向服务端根地址（例如 `http://192.168.10.108:9527`），不要将上游配置成旧的 `/music` 子路径。除 `/rest/*` 外，如果使用跨服务端歌单分享，还必须放行：
 
 - `/share/playlist/*`：分享链接预览页。
-- `/api/v1/playlist-shares/*`：跨服务端读取分享数据。
+- `/api/playlist-shares/*`：跨服务端读取分享数据。
 
 **交流群：** [点击加入音云 issue 反馈群](https://qm.qq.com/q/MW7cns1eMe)
 

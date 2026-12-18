@@ -133,7 +133,7 @@ npm start
 
 Before exposing it to the public network main process node, it is strongly recommended to connect a mature Web daemon gateway instance. This is intended to securely apply SSL encryption and hide internal distribution port features.
 
-The following is a standardized Nginx reverse proxy example for audio Range streaming, `/api/v1`, and source IP forwarding from ports `80 / 443` to service port `9527`:
+The following is a standardized Nginx reverse proxy example for audio Range streaming, `/api`, and source IP forwarding from ports `80 / 443` to service port `9527`:
 
 ```nginx
 server {

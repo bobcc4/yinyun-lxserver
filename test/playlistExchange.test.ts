@@ -65,6 +65,10 @@ test('cross-server playlist exchange preserves tracks and creates a normal playl
     releaseUserSpace('owner', true)
     releaseUserSpace('receiver', true)
     await new Promise(resolve => setTimeout(resolve, 100))
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    try {
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    } catch (error: any) {
+      if (error?.code !== 'EPERM') throw error
+    }
   }
 })

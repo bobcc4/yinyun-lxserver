@@ -22,7 +22,7 @@ function checkForUpdates() {
     }
 }
 
-const API_BASE = '/api/v1/player/music';
+const API_BASE = '/api/player/music';
 let currentPage = 1;
 window.currentPage = 1;
 let currentSearch = { name: '', source: 'tx' };
@@ -309,7 +309,7 @@ async function loadNetworkListStatusesV162() {
     await waitForUserAuthReady();
     if (!isUserLoggedIn()) return [];
     const revision = window.networkListStateRevision;
-    const response = await fetch('/api/v1/player/network-playlists/status', {
+    const response = await fetch('/api/player/network-playlists/status', {
         headers: getUserAuthHeaders(), cache: 'no-store'
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -334,7 +334,7 @@ async function checkNetworkListUpdates(manual = false) {
         return [];
     }
     const revision = window.networkListStateRevision;
-    const response = await fetch('/api/v1/player/network-playlists/check', {
+    const response = await fetch('/api/player/network-playlists/check', {
         method: 'POST', headers: getUserAuthHeaders(), cache: 'no-store'
     });
     const payload = await response.json().catch(() => ({}));
@@ -450,7 +450,7 @@ async function reloadUserFavorites() {
         if (syncUser) {
             headers['x-user-name'] = syncUser;
         }
-        const res = await fetch('/api/v1/player/user/list', {
+        const res = await fetch('/api/player/user/list', {
             headers,
             cache: 'no-store'
         });
@@ -497,7 +497,7 @@ async function ensureUserAuthToken(options = {}) {
             localStorage.removeItem('lx_user_token');
         }
         try {
-            const response = await fetch('/api/v1/player/user/login', {
+            const response = await fetch('/api/player/user/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ username, password })
@@ -550,7 +550,7 @@ async function ensureLocalPlaybackAuth() {
 
     const headers = typeof getUserAuthHeaders === 'function' ? getUserAuthHeaders() : {};
     try {
-        const response = await fetch('/api/v1/player/user/auth/verify', {
+        const response = await fetch('/api/player/user/auth/verify', {
             headers,
             cache: 'no-store',
         });
@@ -665,7 +665,7 @@ const initialUserAuthReady = new Promise(resolve => {
         // [新增] 有 Token 时验证其有效性
         if (userToken) {
             try {
-                const vRes = await fetch('/api/v1/player/user/auth/verify', {
+                const vRes = await fetch('/api/player/user/auth/verify', {
                     headers: { 'x-user-token': userToken }
                 });
                 const vData = await vRes.json();
@@ -3760,7 +3760,7 @@ async function applyAutoProxy(url, song) {
     if (!url) return url;
 
     // 已经过代理或为本地路径的无需处理
-    if (url.startsWith('/api/v1/player/music/download')) {
+    if (url.startsWith('/api/player/music/download')) {
         return addUserTokenToUrl(url);
     }
     if (url.startsWith('/') || url.includes(window.location.host)) {
@@ -3777,7 +3777,7 @@ async function applyAutoProxy(url, song) {
             return proxyUrl;
         }
         const filename = `${song.singer} - ${song.name}.mp3`;
-        return addUserTokenToUrl(`/api/v1/player/music/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename)}&inline=1`);
+        return addUserTokenToUrl(`/api/player/music/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename)}&inline=1`);
     }
 
     const isHttpsEnv = window.location.protocol === 'https:';
@@ -3821,7 +3821,7 @@ async function applyAutoProxy(url, song) {
 
         console.log(`[Proxy] Server proxy fallback: ${song.name}`);
         const filename = `${song.singer} - ${song.name}.mp3`;
-        return addUserTokenToUrl(`/api/v1/player/music/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename)}&inline=1`);
+        return addUserTokenToUrl(`/api/player/music/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename)}&inline=1`);
     }
 
     return url;
@@ -3832,7 +3832,7 @@ async function fetchSongUrl(song, quality, isRetry = false, isSilent = false) {
     const cacheKey = `lx_url_${cleanedSong.id}_${quality}`;
 
     // 0. 本地文件/带有本地播放 URL 的歌曲：直接播放本地文件，无需走在线 API 解析
-    if ((song.isLocal || song.url?.startsWith('/api/v1/player/music/cache/file/')) && song.url && !isRetry) {
+    if ((song.isLocal || song.url?.startsWith('/api/player/music/cache/file/')) && song.url && !isRetry) {
         if (!(await ensureLocalPlaybackAuth())) {
             const authError = new Error('\u8bf7\u5148\u91cd\u65b0\u767b\u5f55\u540c\u6b65\u8d26\u6237');
             authError.code = 'AUTH_REQUIRED';
@@ -3878,7 +3878,7 @@ async function fetchSongUrl(song, quality, isRetry = false, isSilent = false) {
     const reqId = Math.random().toString(36).slice(2) + Date.now().toString(36);
     let progressEs = null;
     try {
-        progressEs = new EventSource(`/api/v1/player/music/progress?reqId=${reqId}`);
+        progressEs = new EventSource(`/api/player/music/progress?reqId=${reqId}`);
         progressEs.onmessage = (e) => {
             if (isSilent) return;
             try {
@@ -3942,7 +3942,7 @@ async function fetchSongUrl(song, quality, isRetry = false, isSilent = false) {
                     updateStorageStatsUI();
                 } catch (e) { }
             }
-            if (settings.enableServerCache && isRetry !== 'download' && !finalUrl.includes('/api/v1/player/music/cache/file/')) {
+            if (settings.enableServerCache && isRetry !== 'download' && !finalUrl.includes('/api/player/music/cache/file/')) {
                 // [Fix] 传递原始 result.url 而非经过 applyAutoProxy 处理后的相对代理路径，
                 // 否则后端下载器会因无法识别相对路径而报 ERR_INVALID_URL 错误。
                 triggerServerCache(song, result.url, quality);
@@ -4076,7 +4076,7 @@ async function checkServerCache(song, quality, exactQuality = false) {
         });
         if (exactQuality) params.append('exactQuality', '1');
 
-        const requestCheck = () => fetch(`/api/v1/player/music/cache/check?${params}`, {
+        const requestCheck = () => fetch(`/api/player/music/cache/check?${params}`, {
             headers: getUserAuthHeaders()
         });
 
@@ -4104,7 +4104,7 @@ async function handleAdminAuth(message) {
     });
     if (pass) {
         try {
-            const response = await fetch('/api/v1/admin/verify', {
+            const response = await fetch('/api/admin/verify', {
                 method: 'POST',
                 headers: { 'x-frontend-auth': pass }
             });
@@ -4227,7 +4227,7 @@ async function triggerServerCache(song, url, quality) {
             }
         };
 
-        const response = await fetch('/api/v1/player/music/cache/download', {
+        const response = await fetch('/api/player/music/cache/download', {
             method: 'POST',
             headers: headers,
             body: JSON.stringify({ 
@@ -4263,7 +4263,7 @@ async function updateServerCacheConfig(pattern) {
     if (adminPass) headers['x-frontend-auth'] = adminPass;
 
     try {
-        const response = await fetch('/api/v1/player/music/cache/config', {
+        const response = await fetch('/api/player/music/cache/config', {
             method: 'POST',
             headers: headers,
             body: JSON.stringify({
@@ -4290,7 +4290,7 @@ async function updateServerCacheConfig(pattern) {
                 if (confirmed) {
                     showLoading('正在重命名服务器文件...');
                     try {
-                        const renameRes = await fetch('/api/v1/player/music/cache/rename', {
+                        const renameRes = await fetch('/api/player/music/cache/rename', {
                             method: 'POST',
                             headers: headers
                         });
@@ -4397,7 +4397,7 @@ async function runRecoveryFlow(error) {
 }
 
 async function playSong(song, index, forceQuality = null, noPlay = false, isRetry = false, shouldAddToDefault = null) {
-    const hasDirectLocalUrl = (song.isLocal || song.url?.startsWith('/api/v1/player/music/cache/file/')) && !!song.url;
+    const hasDirectLocalUrl = (song.isLocal || song.url?.startsWith('/api/player/music/cache/file/')) && !!song.url;
     if (!hasDirectLocalUrl && !isUserLoggedIn()) {
         showError('\u8bf7\u5148\u767b\u5f55\u540c\u6b65\u8d26\u6237');
         return;
@@ -6434,7 +6434,7 @@ async function clearCache(type) {
             const headers = {};
             Object.assign(headers, getUserAuthHeaders());
 
-            const res = await fetch('/api/v1/player/music/cache/lyric/clear', { method: 'POST', headers });
+            const res = await fetch('/api/player/music/cache/lyric/clear', { method: 'POST', headers });
             const data = await res.json();
             if (data.success) {
                 showSuccess(`已同时清除 ${data.data.deletedCount} 个本地LRC文件`);
@@ -6488,7 +6488,7 @@ async function updateServerCacheSize() {
                 return;
             }
             if (normalizeSyncUsername(localStorage.getItem('lx_sync_user')) !== username) return;
-            const fetchStats = () => fetch('/api/v1/player/music/cache/stats', {
+            const fetchStats = () => fetch('/api/player/music/cache/stats', {
                 headers: getUserAuthHeaders(), cache: 'no-store'
             });
             let response = await fetchStats();
@@ -6568,9 +6568,9 @@ async function refreshCacheList() {
         const headers = getUserAuthHeaders();
 
         // 刷新前先强制触发服务器端的磁盘同步/索引重建
-        await fetch('/api/v1/player/music/cache/sync', { method: 'POST', headers });
+        await fetch('/api/player/music/cache/sync', { method: 'POST', headers });
 
-        const res = await fetch('/api/v1/player/music/cache/list', { headers });
+        const res = await fetch('/api/player/music/cache/list', { headers });
         const data = await res.json();
 
         if (data.success) {
@@ -6641,7 +6641,7 @@ function renderCacheList() {
         const authToken = (window.getUserAuthHeaders ? window.getUserAuthHeaders()['x-user-token'] : null)
             || localStorage.getItem('lx_user_token') || '';
         const coverUrl = item.hasCover
-            ? `/api/v1/player/music/cache/cover?filename=${encodeURIComponent(item.filename)}&user=${encodeURIComponent(username)}${item.storageLocation ? `&location=${encodeURIComponent(item.storageLocation)}` : ''}${authToken ? `&token=${encodeURIComponent(authToken)}` : ''}`
+            ? `/api/player/music/cache/cover?filename=${encodeURIComponent(item.filename)}&user=${encodeURIComponent(username)}${item.storageLocation ? `&location=${encodeURIComponent(item.storageLocation)}` : ''}${authToken ? `&token=${encodeURIComponent(authToken)}` : ''}`
             : '/_player/assets/logo.svg';
 
         return `
@@ -6844,7 +6844,7 @@ async function removeCacheItem(index) {
         const headers = { 'Content-Type': 'application/json' };
         Object.assign(headers, getUserAuthHeaders());
 
-        const res = await fetch('/api/v1/player/music/cache/remove', {
+        const res = await fetch('/api/player/music/cache/remove', {
             method: 'POST',
             headers: headers,
             body: JSON.stringify({ items: [{ filename: item.filename, folder: item.folder, storageLocation: item.storageLocation }] })
@@ -6876,7 +6876,7 @@ async function batchDeleteCache() {
         const headers = { 'Content-Type': 'application/json' };
         Object.assign(headers, getUserAuthHeaders());
 
-        const res = await fetch('/api/v1/player/music/cache/remove', {
+        const res = await fetch('/api/player/music/cache/remove', {
             method: 'POST',
             headers: headers,
             body: JSON.stringify({
@@ -6904,7 +6904,7 @@ async function clearServerCache() {
         const headers = {};
         Object.assign(headers, getUserAuthHeaders());
 
-        const res = await fetch('/api/v1/player/music/cache/clear', { method: 'POST', headers });
+        const res = await fetch('/api/player/music/cache/clear', { method: 'POST', headers });
         if (res.ok) {
             const data = await res.json();
             showSuccess(`清理完成，释放 ${(data.data.freedSize / (1024 * 1024)).toFixed(2)} MB`);
@@ -7885,8 +7885,8 @@ async function loadLibraryData() {
         const headers = getUserAuthHeaders();
 
         const [ar, al] = await Promise.all([
-            fetch('/api/v1/player/user/library/artists', { headers }).then(r => r.ok ? r.json() : []),
-            fetch('/api/v1/player/user/library/albums', { headers }).then(r => r.ok ? r.json() : [])
+            fetch('/api/player/user/library/artists', { headers }).then(r => r.ok ? r.json() : []),
+            fetch('/api/player/user/library/albums', { headers }).then(r => r.ok ? r.json() : [])
         ]);
         window.libraryData.artists = Array.isArray(ar) ? ar : [];
         window.libraryData.albums  = Array.isArray(al) ? al : [];
@@ -7922,7 +7922,7 @@ async function saveLibraryArtists(customList = null) {
     try {
         const listToSave = customList || window.libraryData.artists;
         const headers = { 'Content-Type': 'application/json', ...getUserAuthHeaders() };
-        const response = await fetch('/api/v1/player/user/library/artists', { method: 'POST', headers, body: JSON.stringify(listToSave) });
+        const response = await fetch('/api/player/user/library/artists', { method: 'POST', headers, body: JSON.stringify(listToSave) });
         if (!response.ok) throw new Error(await response.text());
         refreshLibrarySidebarCount();
         return true;
@@ -7942,7 +7942,7 @@ async function saveLibraryAlbums(customList = null) {
     try {
         const listToSave = customList || window.libraryData.albums;
         const headers = { 'Content-Type': 'application/json', ...getUserAuthHeaders() };
-        const response = await fetch('/api/v1/player/user/library/albums', { method: 'POST', headers, body: JSON.stringify(listToSave) });
+        const response = await fetch('/api/player/user/library/albums', { method: 'POST', headers, body: JSON.stringify(listToSave) });
         if (!response.ok) throw new Error(await response.text());
         refreshLibrarySidebarCount();
         return true;
@@ -8525,7 +8525,7 @@ async function pushSettingsToServer(force = false) {
         const adminPass = localStorage.getItem('lx_admin_password');
         if (adminPass) headers['x-frontend-auth'] = adminPass;
 
-        const res = await fetch('/api/v1/player/user/settings', {
+        const res = await fetch('/api/player/user/settings', {
             method: 'POST',
             headers: headers,
             body: JSON.stringify(settings)
@@ -8592,7 +8592,7 @@ async function fetchSettingsFromServer() {
         const adminPass = localStorage.getItem('lx_admin_password');
         if (adminPass) headers['x-frontend-auth'] = adminPass;
 
-        const res = await fetch('/api/v1/player/user/settings', {
+        const res = await fetch('/api/player/user/settings', {
             headers: headers
         });
 
@@ -8665,7 +8665,7 @@ async function handleSyncLogout(skipConfirm = false) {
         // 1. 服务端注销 Token
         if (userToken) {
             try {
-                await fetch('/api/v1/player/user/logout', {
+                await fetch('/api/player/user/logout', {
                     method: 'POST',
                     headers: { 'x-user-token': userToken }
                 });
@@ -8767,7 +8767,7 @@ async function handleLocalLogin() {
             let hasMatchingToken = false;
             if (userToken) {
                 try {
-                    const verifyRes = await fetch('/api/v1/player/user/auth/verify', {
+                    const verifyRes = await fetch('/api/player/user/auth/verify', {
                         headers: { 'x-user-token': userToken }
                     });
                     if (verifyRes.ok) {
@@ -8786,7 +8786,7 @@ async function handleLocalLogin() {
 
             if (!hasMatchingToken) {
                 try {
-                    const tokenRes = await fetch('/api/v1/player/user/login', {
+                    const tokenRes = await fetch('/api/player/user/login', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ username: user, password: pass })
@@ -9375,7 +9375,7 @@ async function readPlaylistShareResponse(response) {
 async function loadPlaylistSharingSetting() {
     if (!isUserLoggedIn()) return false;
     try {
-        const response = await fetch('/api/v1/player/user/playlist-sharing/settings', {
+        const response = await fetch('/api/player/user/playlist-sharing/settings', {
             headers: getUserAuthHeaders(),
             cache: 'no-store'
         });
@@ -9401,7 +9401,7 @@ async function togglePlaylistSharingSetting(enabled) {
 
     if (toggle) toggle.disabled = true;
     try {
-        const response = await fetch('/api/v1/player/user/playlist-sharing/settings', {
+        const response = await fetch('/api/player/user/playlist-sharing/settings', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...getUserAuthHeaders() },
             body: JSON.stringify({ enabled: !!enabled })
@@ -9444,7 +9444,7 @@ async function handleSharePlaylist(listId, event) {
     if (!toUsername) return;
 
     try {
-        const response = await fetch('/api/v1/player/user/playlist-sharing/send', {
+        const response = await fetch('/api/player/user/playlist-sharing/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...getUserAuthHeaders() },
             body: JSON.stringify({ toUsername, playlistId: listId })
@@ -9458,7 +9458,7 @@ async function handleSharePlaylist(listId, event) {
 
 async function fetchPendingPlaylistShares() {
     if (!isUserLoggedIn()) return { enabled: false, shares: [] };
-    const response = await fetch('/api/v1/player/user/playlist-sharing/pending', {
+    const response = await fetch('/api/player/user/playlist-sharing/pending', {
         headers: getUserAuthHeaders(),
         cache: 'no-store'
     });
@@ -9478,7 +9478,7 @@ async function respondToPlaylistShare(shareId, action, row, modal) {
     const buttons = row.querySelectorAll('button');
     buttons.forEach(button => { button.disabled = true; });
     try {
-        const response = await fetch('/api/v1/player/user/playlist-sharing/respond', {
+        const response = await fetch('/api/player/user/playlist-sharing/respond', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...getUserAuthHeaders() },
             body: JSON.stringify({ shareId, action })
@@ -9633,7 +9633,7 @@ async function handleExchangeSharePlaylist(listId, event) {
     if (event) event.stopPropagation();
     if (!isUserLoggedIn()) { showError('请先登录同步账户'); return; }
     try {
-        const result = await playlistExchangeRequest('/api/v1/playlist-shares', { method: 'POST', body: JSON.stringify({ playlistId: listId }) });
+        const result = await playlistExchangeRequest('/api/playlist-shares', { method: 'POST', body: JSON.stringify({ playlistId: listId }) });
         if (result.url && navigator.clipboard) await navigator.clipboard.writeText(result.url).catch(() => {});
         await showInput('歌单分享链接', '链接已复制到剪贴板，也可以手动复制下面的内容：', { defaultValue: result.url || '', confirmText: '完成' });
         showSuccess('跨服务端歌单分享链接已生成');
@@ -9655,7 +9655,7 @@ async function exportPlaylistExchangeJson(listId, event) {
     if (event) event.stopPropagation();
     if (!isUserLoggedIn()) { showError('请先登录同步账户'); return; }
     try {
-        const result = await playlistExchangeRequest(`/api/v1/playlists/${encodeURIComponent(listId)}/export`);
+        const result = await playlistExchangeRequest(`/api/playlists/${encodeURIComponent(listId)}/export`);
         downloadPlaylistExchangeJson(result.package, `${result.package?.playlist?.name || '歌单'}.json`);
         showSuccess('歌单 JSON 已导出');
     } catch (error) { showError(error.message || '导出歌单失败'); }
@@ -9674,14 +9674,14 @@ function renderPlaylistExchangePreview(preview, input) {
     modal.querySelector('[data-exchange-confirm]').addEventListener('click', async event => {
         const button = event.currentTarget;
         button.disabled = true; button.textContent = '导入中...';
-        try { const result = await playlistExchangeRequest('/api/v1/playlist-import', { method: 'POST', body: JSON.stringify(input) }); close(); await reloadUserFavorites(); showSuccess(`已创建歌单「${result.name}」，共 ${result.trackCount} 首歌曲`); }
+        try { const result = await playlistExchangeRequest('/api/playlist-import', { method: 'POST', body: JSON.stringify(input) }); close(); await reloadUserFavorites(); showSuccess(`已创建歌单「${result.name}」，共 ${result.trackCount} 首歌曲`); }
         catch (error) { showError(error.message || '导入歌单失败'); button.disabled = false; button.textContent = '确认导入'; }
     });
 }
 
 async function importPlaylistExchangeInput(input) {
     if (!isUserLoggedIn()) { showError('请先登录同步账户'); return; }
-    try { const preview = await playlistExchangeRequest('/api/v1/playlist-import/preview', { method: 'POST', body: JSON.stringify(input) }); renderPlaylistExchangePreview(preview, input); }
+    try { const preview = await playlistExchangeRequest('/api/playlist-import/preview', { method: 'POST', body: JSON.stringify(input) }); renderPlaylistExchangePreview(preview, input); }
     catch (error) { showError(error.message || '读取分享歌单失败'); }
 }
 
@@ -9704,7 +9704,7 @@ function openPlaylistExchangeJsonImport() {
                 reader.onerror = () => reject(new Error('无法读取歌单文件'));
                 reader.readAsDataURL(file);
             });
-            const result = await playlistExchangeRequest('/api/v1/playlist-import/file', {
+            const result = await playlistExchangeRequest('/api/playlist-import/file', {
                 method: 'POST', body: JSON.stringify({ name: file.name, base64 }),
             });
             if (result.format === 'yinyun' && result.playlists?.length === 1) {
@@ -9763,7 +9763,7 @@ function renderPlaylistFilePreview(result) {
             const status = modal.querySelector(`[data-file-row="${index}"] [data-file-status]`);
             confirm.textContent = '导入中...';
             try {
-                const imported = await playlistExchangeRequest('/api/v1/playlist-import', {
+                const imported = await playlistExchangeRequest('/api/playlist-import', {
                     method: 'POST', body: JSON.stringify({ package: lists[index].package }),
                 });
                 completed.add(index);
@@ -10170,7 +10170,7 @@ async function pushDataChange(customListData, options = {}) {
             // 本地无同步模式：调用 REST API 推送给当前用户
             const headers = getUserAuthHeaders();
             const query = options.refreshedNetworkListId ? '?' + new URLSearchParams({ refreshedNetworkListId: options.refreshedNetworkListId }) : '';
-            const res = await fetch('/api/v1/player/user/list' + query, {
+            const res = await fetch('/api/player/user/list' + query, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -10274,7 +10274,7 @@ async function handleFileUpload(input) {
         const headers = { 'Content-Type': 'application/json', ...getUserAuthHeaders() };
         if (adminPass) headers['x-frontend-auth'] = adminPass;
 
-        let validationRes = await fetch('/api/v1/player/custom-source/validate', {
+        let validationRes = await fetch('/api/player/custom-source/validate', {
             method: 'POST',
             headers: headers,
             body: JSON.stringify({
@@ -10378,7 +10378,7 @@ async function handleUrlImport() {
         if (adminPass) headers['x-frontend-auth'] = adminPass;
 
         // 从服务器代理下载
-        const response = await fetch(`/api/v1/player/custom-source/import`, {
+        const response = await fetch(`/api/player/custom-source/import`, {
             method: 'POST',
             headers: headers,
             body: JSON.stringify({
@@ -10419,7 +10419,7 @@ async function handleUrlImport() {
             if (confirmed) {
                 const retryHeaders = { 'Content-Type': 'application/json', ...getUserAuthHeaders() };
                 if (adminPass) retryHeaders['x-frontend-auth'] = adminPass;
-                const retryResp = await fetch(`/api/v1/player/custom-source/import`, {
+                const retryResp = await fetch(`/api/player/custom-source/import`, {
                     method: 'POST',
                     headers: retryHeaders,
                     body: JSON.stringify({
@@ -10471,7 +10471,7 @@ async function uploadCustomSource(filename, content, type, allowUnsafeVM = false
     const adminPass = localStorage.getItem('lx_admin_password');
     if (adminPass) headers['x-frontend-auth'] = adminPass;
 
-    const response = await fetch('/api/v1/player/custom-source/upload', {
+    const response = await fetch('/api/player/custom-source/upload', {
         method: 'POST',
         headers: headers,
         body: JSON.stringify({
@@ -10525,7 +10525,7 @@ async function fetchCustomSources() {
         const adminPass = localStorage.getItem('lx_admin_password');
         if (adminPass) headers['x-frontend-auth'] = adminPass;
 
-        const res = await fetch(`/api/v1/player/custom-source/list?username=${username}`, {
+        const res = await fetch(`/api/player/custom-source/list?username=${username}`, {
             headers: headers
         });
 
@@ -10545,7 +10545,7 @@ async function fetchCustomSourceUsers() {
     const username = localStorage.getItem('lx_sync_user') || '';
     if (!isUserLoggedIn() || !username) throw new Error('Please sign in to a sync account first');
 
-    const res = await fetch('/api/v1/player/custom-source/users', {
+    const res = await fetch('/api/player/custom-source/users', {
         headers: getUserAuthHeaders(),
         cache: 'no-store'
     });
@@ -10639,7 +10639,7 @@ async function saveCustomSourceShare() {
     const saveButton = document.getElementById('custom-source-share-save');
     saveButton.disabled = true;
     try {
-        const response = await fetch('/api/v1/player/custom-source/share', {
+        const response = await fetch('/api/player/custom-source/share', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...getUserAuthHeaders() },
             body: JSON.stringify({ sourceId: customSourceShareState.sourceId, targetUsers })
@@ -10660,7 +10660,7 @@ async function saveCustomSourceShare() {
 async function unshareCustomSource() {
     if (!customSourceShareState) return;
     try {
-        const response = await fetch('/api/v1/player/custom-source/unshare', {
+        const response = await fetch('/api/player/custom-source/unshare', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...getUserAuthHeaders() },
             body: JSON.stringify({ sourceId: customSourceShareState.sourceId })
@@ -10680,7 +10680,7 @@ window.saveCustomSourceShare = saveCustomSourceShare;
 window.unshareCustomSource = unshareCustomSource;
 
 async function saveCustomSourcePlatforms(source, enabledSources) {
-    const response = await fetch('/api/v1/player/custom-source/platforms', {
+    const response = await fetch('/api/player/custom-source/platforms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getUserAuthHeaders() },
         body: JSON.stringify({
@@ -10971,7 +10971,7 @@ async function renderCustomSources() {
                         const adminPass = localStorage.getItem('lx_admin_password');
                         if (adminPass) headers['x-frontend-auth'] = adminPass;
 
-                        const response = await fetch('/api/v1/player/custom-source/reorder', {
+                        const response = await fetch('/api/player/custom-source/reorder', {
                             method: 'POST',
                             headers: headers,
                             body: JSON.stringify({ username, sourceIds: finalOrderIds })
@@ -11011,7 +11011,7 @@ async function checkCustomSourceUpdate(sourceId, sourceUrl, allowUnsafeVM = fals
         const headers = { 'Content-Type': 'application/json', ...getUserAuthHeaders() };
         const adminPass = localStorage.getItem('lx_admin_password');
         if (adminPass) headers['x-frontend-auth'] = adminPass;
-        const response = await fetch('/api/v1/player/custom-source/check-update', {
+        const response = await fetch('/api/player/custom-source/check-update', {
             method: 'POST',
             headers,
             body: JSON.stringify({ username, sourceId, sourceUrl, allowUnsafeVM })
@@ -11060,7 +11060,7 @@ async function updateCustomSource(sourceId, allowUnsafeVM = false) {
         const headers = { 'Content-Type': 'application/json', ...getUserAuthHeaders() };
         const adminPass = localStorage.getItem('lx_admin_password');
         if (adminPass) headers['x-frontend-auth'] = adminPass;
-        const response = await fetch('/api/v1/player/custom-source/update', {
+        const response = await fetch('/api/player/custom-source/update', {
             method: 'POST',
             headers,
             body: JSON.stringify({ username, sourceId, allowUnsafeVM })
@@ -11104,7 +11104,7 @@ async function reloadSource(sourceId) {
         const headers = { 'Content-Type': 'application/json', ...getUserAuthHeaders() };
         if (adminPass) headers['x-frontend-auth'] = adminPass;
 
-        const response = await fetch('/api/v1/player/custom-source/toggle', {
+        const response = await fetch('/api/player/custom-source/toggle', {
             method: 'POST',
             headers: headers,
             body: JSON.stringify({ username, sourceId, enabled: true }) // Force enable triggers reload
@@ -11133,7 +11133,7 @@ async function toggleSource(sourceId, currentEnabled, allowUnsafeVM = false) {
         const adminPass = localStorage.getItem('lx_admin_password');
         if (adminPass) headers['x-frontend-auth'] = adminPass;
 
-        const response = await fetch('/api/v1/player/custom-source/toggle', {
+        const response = await fetch('/api/player/custom-source/toggle', {
             method: 'POST',
             headers: headers,
             body: JSON.stringify({ username, sourceId, enabled: !currentEnabled, allowUnsafeVM }) // Send new state
@@ -11186,7 +11186,7 @@ async function deleteSource(sourceId) {
         const adminPass = localStorage.getItem('lx_admin_password');
         if (adminPass) headers['x-frontend-auth'] = adminPass;
 
-        const response = await fetch('/api/v1/player/custom-source/delete', {
+        const response = await fetch('/api/player/custom-source/delete', {
             method: 'POST',
             headers: headers,
             body: JSON.stringify({ username, sourceId })
@@ -11556,7 +11556,7 @@ async function handleTogglePlaylist(listId, btnElement) {
         // 5. Background Backend Sync
         try {
             const headers = getUserAuthHeaders();
-            const res = await fetch('/api/v1/player/music/user/list/add', {
+            const res = await fetch('/api/player/music/user/list/add', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...headers },
                 body: JSON.stringify({
@@ -11831,7 +11831,7 @@ async function fetchComments() {
     console.log(`[Comment] Fetching ${currentCommentType} for ${song.name} (${song.source}), page ${currentCommentPage}`);
 
     try {
-        const response = await fetch('/api/v1/player/music/comment', {
+        const response = await fetch('/api/player/music/comment', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -12029,7 +12029,7 @@ async function fetchCommentRepliesPage(comment, page = 1) {
     updateReplySectionDOM(key);
 
     try {
-        const response = await fetch('/api/v1/player/music/comment', {
+        const response = await fetch('/api/player/music/comment', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -13415,7 +13415,7 @@ async function fetchSearchTips(query) {
 
     const source = (document.getElementById('search-source')) ? document.getElementById('search-source').value : 'tx';
     try {
-        const resp = await fetch(`/api/v1/player/music/tipSearch?name=${encodeURIComponent(query)}&source=${source}`, { signal });
+        const resp = await fetch(`/api/player/music/tipSearch?name=${encodeURIComponent(query)}&source=${source}`, { signal });
         if (!resp.ok) return;
         const tips = await resp.json();
         renderSearchTips(tips);
@@ -13504,7 +13504,7 @@ async function loadTokenConfig() {
     if (!section) return;
 
     try {
-        const res = await fetch('/api/v1/player/user/token/config', {
+        const res = await fetch('/api/player/user/token/config', {
             headers: getUserAuthHeaders()
         });
         if (!res.ok) throw new Error('Failed to load token config');
@@ -13605,7 +13605,7 @@ function renderTokenList(tokens) {
  */
 async function handleToggleTokenStatus(tokenMasked, disabled) {
     try {
-        const res = await fetch('/api/v1/player/user/token/toggle', {
+        const res = await fetch('/api/player/user/token/toggle', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...getUserAuthHeaders() },
             body: JSON.stringify({ tokenMasked, disabled })
@@ -13628,7 +13628,7 @@ async function handleToggleTokenStatus(tokenMasked, disabled) {
  */
 async function toggleTokenAuthSetting(enabled, silent = false) {
     try {
-        const res = await fetch('/api/v1/player/user/token/config', {
+        const res = await fetch('/api/player/user/token/config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...getUserAuthHeaders() },
             body: JSON.stringify({ enabled })
@@ -13774,7 +13774,7 @@ async function handleUpdateToken() {
     if (!name) return showError('请填写 Token 名称');
 
     try {
-        const res = await fetch('/api/v1/player/user/token/update', {
+        const res = await fetch('/api/player/user/token/update', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...getUserAuthHeaders() },
             body: JSON.stringify({ tokenMasked, name, expiresAt })
@@ -13815,7 +13815,7 @@ async function handleAddToken() {
     }
 
     try {
-        const res = await fetch('/api/v1/player/user/token/add', {
+        const res = await fetch('/api/player/user/token/add', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...getUserAuthHeaders() },
             body: JSON.stringify({ name, expiresAt })
@@ -13841,7 +13841,7 @@ async function handleAddToken() {
 async function handleRemoveToken(token) {
     if (!await showSelect('确定删除', `确定要永久删除此 Token 吗？\n所有使用此凭证的外部工具将立即无法连接。`, { danger: true })) return;
     try {
-        const res = await fetch('/api/v1/player/user/token/remove', {
+        const res = await fetch('/api/player/user/token/remove', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...getUserAuthHeaders() },
             body: JSON.stringify({ token: token })
@@ -13875,7 +13875,7 @@ async function handleRefreshTokenLogs() {
     }
 
     try {
-        const res = await fetch(`/api/v1/player/user/token/logs?tokenMasked=${encodeURIComponent(currentViewingTokenMasked)}`, {
+        const res = await fetch(`/api/player/user/token/logs?tokenMasked=${encodeURIComponent(currentViewingTokenMasked)}`, {
             headers: getUserAuthHeaders()
         });
         if (!res.ok) throw new Error('Failed to fetch logs');

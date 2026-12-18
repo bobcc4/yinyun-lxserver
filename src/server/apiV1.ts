@@ -42,7 +42,7 @@ import {
   revokePlaylistExchange,
 } from './playlistExchange'
 
-const API_PREFIX = '/api/v1'
+const API_PREFIX = '/api'
 const ACCESS_TOKEN_TTL = 60 * 60
 const REFRESH_TOKEN_TTL = 30 * 24 * 60 * 60
 const MEDIA_TOKEN_TTL = 5 * 60
@@ -182,7 +182,7 @@ const requireUser = (req: IncomingMessage, deps: ApiV1Dependencies, url?: URL) =
   if (!payload && url?.searchParams.get('token')) {
     const mediaToken = url.searchParams.get('token')!
     const mediaPayload = verifyApiToken(mediaToken, deps.getAuthSecret(), 'media')
-    const trackId = url.pathname.match(/^\/api\/v1\/library\/tracks\/([^/]+)\/(?:stream|cover)$/)?.[1]
+    const trackId = url.pathname.match(/^\/api\/library\/tracks\/([^/]+)\/(?:stream|cover)$/)?.[1]
     if (mediaPayload && trackId && mediaPayload.trackId === decodeURIComponent(trackId)) payload = mediaPayload
   }
   const username = payload
@@ -457,40 +457,40 @@ export const apiV1OpenApi = {
     },
   },
   paths: {
-    '/api/v1/capabilities': { get: { security: [], summary: '查询服务器能力' } },
-    '/api/v1/auth/login': { post: { security: [], summary: '用户登录' } },
-    '/api/v1/auth/refresh': { post: { security: [], summary: '刷新访问令牌' } },
-    '/api/v1/auth/logout': { post: { summary: '注销当前令牌' } },
-    '/api/v1/auth/me': { get: { summary: '查询当前用户' } },
-    '/api/v1/sync/snapshot': {
+    '/api/capabilities': { get: { security: [], summary: '查询服务器能力' } },
+    '/api/auth/login': { post: { security: [], summary: '用户登录' } },
+    '/api/auth/refresh': { post: { security: [], summary: '刷新访问令牌' } },
+    '/api/auth/logout': { post: { summary: '注销当前令牌' } },
+    '/api/auth/me': { get: { summary: '查询当前用户' } },
+    '/api/sync/snapshot': {
       get: { summary: '导出当前账户同步快照' },
       put: { summary: '将客户端同步快照恢复到当前账户' },
     },
-    '/api/v1/library/tracks': { get: { summary: '查询本地曲库' } },
-    '/api/v1/library/tracks/{id}/stream': { get: { summary: 'Range 流式播放本地歌曲' } },
-    '/api/v1/library/tracks/{id}/cover': { get: { summary: '读取本地歌曲封面' } },
-    '/api/v1/search': { get: { summary: '搜索在线曲库' } },
-    '/api/v1/leaderboards': { get: { summary: '查询排行榜列表' } },
-    '/api/v1/leaderboards/{id}/tracks': { get: { summary: '查询排行榜歌曲' } },
-    '/api/v1/library/artists': { get: { summary: '查询收藏歌手' }, put: { summary: '覆盖收藏歌手' } },
-    '/api/v1/library/albums': { get: { summary: '查询收藏专辑' }, put: { summary: '覆盖收藏专辑' } },
-    '/api/v1/artists/{id}': { get: { summary: '查询歌手、全部歌曲及专辑' } },
-    '/api/v1/albums/{id}': { get: { summary: '查询专辑及全部歌曲' } },
-    '/api/v1/tracks/resolve': { post: { summary: '解析在线歌曲播放地址' } },
-    '/api/v1/tracks/qualities': { get: { summary: '查询支持的音质标识' } },
-    '/api/v1/lyrics': { post: { summary: '读取歌词' } },
-    '/api/v1/playlists': { get: { summary: '查询歌单' }, post: { summary: '创建歌单' } },
-    '/api/v1/playlists/{id}/export': { get: { summary: '导出歌单 JSON' } },
-    '/api/v1/playlist-shares': { post: { summary: '创建跨音云服务端分享链接' } },
-    '/api/v1/playlist-shares/{token}': { get: { security: [], summary: '读取公开歌单分享包' }, delete: { summary: '撤销歌单分享链接' } },
-    '/api/v1/playlist-import/preview': { post: { summary: '预览跨服务端歌单导入' } },
-    '/api/v1/playlist-import/file': { post: { summary: '解析音云 JSON 或洛雪 LXMC/JSON 歌单文件，不写入账户' } },
-    '/api/v1/playlist-import': { post: { summary: '导入跨服务端歌单' } },
-    '/api/v1/downloads': { get: { summary: '查询服务端下载队列' }, post: { summary: '加入服务端下载队列' } },
-    '/api/v1/replacement': { get: { summary: '查询洗版任务' }, post: { summary: '启动洗版任务' } },
-    '/api/v1/sources': { get: { summary: '查询可用音源及平台开关' } },
-    '/api/v1/shares/inbox': { get: { summary: '查询待处理歌单分享' } },
-    '/api/v1/events': { get: { summary: '订阅下载、洗版和分享状态事件' } },
+    '/api/library/tracks': { get: { summary: '查询本地曲库' } },
+    '/api/library/tracks/{id}/stream': { get: { summary: 'Range 流式播放本地歌曲' } },
+    '/api/library/tracks/{id}/cover': { get: { summary: '读取本地歌曲封面' } },
+    '/api/search': { get: { summary: '搜索在线曲库' } },
+    '/api/leaderboards': { get: { summary: '查询排行榜列表' } },
+    '/api/leaderboards/{id}/tracks': { get: { summary: '查询排行榜歌曲' } },
+    '/api/library/artists': { get: { summary: '查询收藏歌手' }, put: { summary: '覆盖收藏歌手' } },
+    '/api/library/albums': { get: { summary: '查询收藏专辑' }, put: { summary: '覆盖收藏专辑' } },
+    '/api/artists/{id}': { get: { summary: '查询歌手、全部歌曲及专辑' } },
+    '/api/albums/{id}': { get: { summary: '查询专辑及全部歌曲' } },
+    '/api/tracks/resolve': { post: { summary: '解析在线歌曲播放地址' } },
+    '/api/tracks/qualities': { get: { summary: '查询支持的音质标识' } },
+    '/api/lyrics': { post: { summary: '读取歌词' } },
+    '/api/playlists': { get: { summary: '查询歌单' }, post: { summary: '创建歌单' } },
+    '/api/playlists/{id}/export': { get: { summary: '导出歌单 JSON' } },
+    '/api/playlist-shares': { post: { summary: '创建跨音云服务端分享链接' } },
+    '/api/playlist-shares/{token}': { get: { security: [], summary: '读取公开歌单分享包' }, delete: { summary: '撤销歌单分享链接' } },
+    '/api/playlist-import/preview': { post: { summary: '预览跨服务端歌单导入' } },
+    '/api/playlist-import/file': { post: { summary: '解析音云 JSON 或洛雪 LXMC/JSON 歌单文件，不写入账户' } },
+    '/api/playlist-import': { post: { summary: '导入跨服务端歌单' } },
+    '/api/downloads': { get: { summary: '查询服务端下载队列' }, post: { summary: '加入服务端下载队列' } },
+    '/api/replacement': { get: { summary: '查询洗版任务' }, post: { summary: '启动洗版任务' } },
+    '/api/sources': { get: { summary: '查询可用音源及平台开关' } },
+    '/api/shares/inbox': { get: { summary: '查询待处理歌单分享' } },
+    '/api/events': { get: { summary: '订阅下载、洗版和分享状态事件' } },
   },
 }
 
@@ -548,7 +548,7 @@ export const createApiV1Handler = (deps: ApiV1Dependencies) => async (
       return true
     }
 
-    const exchangePublicMatch = pathname.match(/^\/api\/v1\/playlist-shares\/([a-f0-9]{64})$/)
+    const exchangePublicMatch = pathname.match(/^\/api\/playlist-shares\/([a-f0-9]{64})$/)
     if (exchangePublicMatch && req.method === 'GET') {
       success(res, { package: getPlaylistExchange(exchangePublicMatch[1]) })
       return true
@@ -598,7 +598,7 @@ export const createApiV1Handler = (deps: ApiV1Dependencies) => async (
       return true
     }
 
-    const exchangeManageMatch = pathname.match(/^\/api\/v1\/playlist-shares\/([a-f0-9]{64})$/)
+    const exchangeManageMatch = pathname.match(/^\/api\/playlist-shares\/([a-f0-9]{64})$/)
     if (exchangeManageMatch && req.method === 'DELETE') {
       success(res, revokePlaylistExchange(username, exchangeManageMatch[1]))
       return true
@@ -689,7 +689,7 @@ export const createApiV1Handler = (deps: ApiV1Dependencies) => async (
       return true
     }
 
-    const localTrackMatch = pathname.match(/^\/api\/v1\/library\/tracks\/([^/]+)\/(stream|cover|stream-token)$/)
+    const localTrackMatch = pathname.match(/^\/api\/library\/tracks\/([^/]+)\/(stream|cover|stream-token)$/)
     if (localTrackMatch) {
       const trackId = decodeURIComponent(localTrackMatch[1])
       const action = localTrackMatch[2]
@@ -733,7 +733,7 @@ export const createApiV1Handler = (deps: ApiV1Dependencies) => async (
       return true
     }
 
-    const entityDetailMatch = pathname.match(/^\/api\/v1\/(artists|albums)\/([^/]+)$/)
+    const entityDetailMatch = pathname.match(/^\/api\/(artists|albums)\/([^/]+)$/)
     if (entityDetailMatch && req.method === 'GET') {
       const kind = entityDetailMatch[1] as 'artists' | 'albums'
       const id = decodeURIComponent(entityDetailMatch[2])
@@ -795,7 +795,7 @@ export const createApiV1Handler = (deps: ApiV1Dependencies) => async (
       return true
     }
 
-    const libraryMatch = pathname.match(/^\/api\/v1\/library\/(artists|albums)$/)
+    const libraryMatch = pathname.match(/^\/api\/library\/(artists|albums)$/)
     if (libraryMatch && (req.method === 'GET' || req.method === 'PUT')) {
       const type = libraryMatch[1] as 'artists' | 'albums'
       if (req.method === 'GET') {
@@ -810,7 +810,7 @@ export const createApiV1Handler = (deps: ApiV1Dependencies) => async (
       return true
     }
 
-    const leaderboardMatch = pathname.match(/^\/api\/v1\/leaderboards(?:\/([^/]+)\/tracks)?$/)
+    const leaderboardMatch = pathname.match(/^\/api\/leaderboards(?:\/([^/]+)\/tracks)?$/)
     if (leaderboardMatch && req.method === 'GET') {
       const source = url.searchParams.get('source') || 'tx'
       if (!deps.isSourceSupported(source, username)) throw new ApiError(409, 'source_unavailable', `当前账户没有可用的 ${source} 音源`)
@@ -882,7 +882,7 @@ export const createApiV1Handler = (deps: ApiV1Dependencies) => async (
       return true
     }
 
-    const playlistExportMatch = pathname.match(/^\/api\/v1\/playlists\/([^/]+)\/export$/)
+    const playlistExportMatch = pathname.match(/^\/api\/playlists\/([^/]+)\/export$/)
     if (playlistExportMatch && req.method === 'GET') {
       const packageData = await createPlaylistExchangePackage(
         username,
@@ -894,7 +894,7 @@ export const createApiV1Handler = (deps: ApiV1Dependencies) => async (
       return true
     }
 
-    const playlistMatch = pathname.match(/^\/api\/v1\/playlists\/([^/]+)(?:\/tracks(?:\/([^/]+))?)?$/)
+    const playlistMatch = pathname.match(/^\/api\/playlists\/([^/]+)(?:\/tracks(?:\/([^/]+))?)?$/)
     if (playlistMatch) {
       const playlistId = decodeURIComponent(playlistMatch[1])
       const trackId = playlistMatch[2] ? decodeURIComponent(playlistMatch[2]) : null
@@ -1012,7 +1012,7 @@ export const createApiV1Handler = (deps: ApiV1Dependencies) => async (
       success(res, sources.map(source => sourceView(source, username)))
       return true
     }
-    const sourcePlatformsMatch = pathname.match(/^\/api\/v1\/sources\/([^/]+)\/platforms$/)
+    const sourcePlatformsMatch = pathname.match(/^\/api\/sources\/([^/]+)\/platforms$/)
     if (sourcePlatformsMatch && req.method === 'PUT') {
       const body = await readJson(req)
       const sourceId = decodeURIComponent(sourcePlatformsMatch[1])
@@ -1036,7 +1036,7 @@ export const createApiV1Handler = (deps: ApiV1Dependencies) => async (
     if (pathname === `${API_PREFIX}/shares` && req.method === 'POST') {
       const body = await readJson(req); success(res, await createPlaylistShare(username, body.toUsername, body.playlistId), 202); return true
     }
-    const shareMatch = pathname.match(/^\/api\/v1\/shares\/([^/]+)$/)
+    const shareMatch = pathname.match(/^\/api\/shares\/([^/]+)$/)
     if (shareMatch && req.method === 'POST') {
       const body = await readJson(req); success(res, await respondToPlaylistShare(username, decodeURIComponent(shareMatch[1]), body.action)); return true
     }

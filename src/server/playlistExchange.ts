@@ -226,7 +226,7 @@ export const createPlaylistExchange = async (
   return {
     token,
     url: `${publicUrl}/share/playlist/${token}`,
-    apiUrl: `${publicUrl}/api/v1/playlist-shares/${token}`,
+    apiUrl: `${publicUrl}/api/playlist-shares/${token}`,
     expiresAt,
     package: packageData,
   }

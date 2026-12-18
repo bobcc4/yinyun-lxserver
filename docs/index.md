@@ -53,7 +53,7 @@ features:
 使用 Lucky 等工具进行反向代理时，请将上游指向服务端根地址（例如 `http://192.168.10.108:9527`），不要将上游配置成旧的 `/music` 子路径。除 `/rest/*` 外，如果使用跨服务端歌单分享，还必须放行：
 
 - `/share/playlist/*`：分享链接预览页。
-- `/api/v1/playlist-shares/*`：跨服务端读取分享数据。
+- `/api/playlist-shares/*`：跨服务端读取分享数据。
 
 **交流群：** [点击加入音云 issue 反馈群](https://qm.qq.com/q/MW7cns1eMe)
 

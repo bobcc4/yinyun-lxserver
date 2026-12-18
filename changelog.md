@@ -15,6 +15,7 @@
 - 自定义源 `decontextify` 增加循环引用与最大深度保护，避免恶意嵌套对象导致 CPU/内存异常。
 - 完善自定义源 VM 禁用提示、远程链接导入重试校验。
 - 新增 `/api/health` 与 Docker HEALTHCHECK，便于 NAS/Compose 健康检查。
+- **Breaking：** 服务端 API 前缀由 `/api/v1` 统一迁移为 `/api`；Web 播放器、管理后台、文档和测试已同步，旧版 API 客户端需要更新基础路径。
 - Web 播放器：修复移动端歌单详情滚动与自动折叠，修复搜索联想词在触屏上点按失效。
 - Subsonic：增加并发流解析复用、显式 format 优先、失败返回 502、时长回填和歌单 offset/size 分页。
 

@@ -27,7 +27,9 @@
 Yinyun keeps same-server user playlist sharing and also supports cross-server exchange. The cross-server action lets you choose an expiring link or a JSON export. A public URL must be configured in the admin system settings before generating a link; JSON export remains available without it. The recipient previews local and online matches before importing a normal playlist; local files are reused when available. The exchange does not include audio files, credentials, tokens, proxies, or temporary URLs, and it does not provide LX Music client import compatibility.
 
 > [!IMPORTANT]
-> v1.5.0 uses fixed entry points: `/` for the Web player and `/admin` for the management console. The former `/music` Web route has been removed. `/api/v1`, Subsonic `/rest`, and the `/server/music` persistent audio directory are unchanged.
+> v1.5.0 uses fixed entry points: `/` for the Web player and `/admin` for the management console. The former `/music` Web route has been removed. `/api`, Subsonic `/rest`, and the `/server/music` persistent audio directory are unchanged.
+>
+> v2.0.0 changes the server API prefix from `/api/v1` to `/api`; older clients must update their base path.
 
 ## ✨ Web Player Key Features
 

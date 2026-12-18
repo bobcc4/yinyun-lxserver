@@ -96,7 +96,7 @@ test('LX playlist files parse safely and import through authenticated API withou
       await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
       const origin = `http://127.0.0.1:${(server.address() as any).port}`
       const body = JSON.stringify(upload({ type: 'allData_v2', playList: [list], setting: { foo: 'secret' } }))
-      const post = (route: string, body: string, token = '') => fetch(`${origin}/api/v1/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body })
+      const post = (route: string, body: string, token = '') => fetch(`${origin}/api/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body })
       assert.equal((await post('playlist-import/file', body)).status, 401)
       const login = await (await post('auth/login', JSON.stringify({ username: 'admin', password: 'password' }))).json() as any
       const token = login.data.accessToken

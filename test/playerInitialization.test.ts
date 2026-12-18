@@ -50,7 +50,7 @@ for (const saved of [true, false]) {
     const original = { userList: [{ id: 'test', name: 'My playlist', source: 'wy', sourceListId: '123', list: [{ id: 'old' }] }] }
     const messages: string[] = []
     const context = vm.createContext({
-      currentListData: original, API_BASE: '/api/v1/player/music', console: { error: () => {} },
+      currentListData: original, API_BASE: '/api/player/music', console: { error: () => {} },
       escapeHtmlText: (v: string) => v, showSelect: async () => true,
       formatSongToLxMusicStandard: (v: any) => v,
       fetch: async () => ({ ok: true, json: async () => ({ list: [{ id: 'new', source: 'wy' }], info: { name: 'Remote title' } }) }),

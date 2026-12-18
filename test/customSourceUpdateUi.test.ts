@@ -99,5 +99,5 @@ test('script-declared updates and direct updates never request a manually entere
   vm.runInContext(declaration('checkCustomSourceUpdate') + '\n' + declaration('updateCustomSource'), context)
   assert.equal(await vm.runInContext("checkCustomSourceUpdate('uploaded')", context), true)
   await vm.runInContext("updateCustomSource('uploaded')", context)
-  assert.deepEqual(requests, ['/api/v1/player/custom-source/check-update', '/api/v1/player/custom-source/update'])
+  assert.deepEqual(requests, ['/api/player/custom-source/check-update', '/api/player/custom-source/update'])
 })
