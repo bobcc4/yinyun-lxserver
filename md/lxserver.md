@@ -21,7 +21,7 @@
 
 [帮助文档 Documentation](https://bobcc4.github.io/yinyun-lxserver/) | [网页播放器 WebPlayer](../README.md) | [更新日志 Changelog](../changelog.md)
 
-音云内置网页播放器、下载、本地曲库、Windows 账户快照、Subsonic 与 Web 可视化管理。
+音云内置网页播放器、下载、本地曲库、Subsonic 与 Web 可视化管理。
 
 ## ✨ 同步服务器核心特性
 
@@ -68,7 +68,7 @@
 
 1. **登录管理后台**：访问 `http://your-ip:9527`。
 2. **初始化配置**：首次登录请立即进入“系统配置”修改默认密码。
-3. **添加用户**：在“用户管理”页面创建同步账号。Web 播放器、Windows 客户端和 Subsonic 均使用用户名与密码登录。默认用户名 `admin`，密码 `password`。
+3. **添加用户**：在“用户管理”页面创建同步账号。Web 播放器和 Subsonic 均使用用户名与密码登录。默认用户名 `admin`，密码 `password`。
 4. **备份策略**：建议在“WebDAV 同步”中配置云端备份，双重保障数据安全。
 
 > 💡 更多技术细节（如 Docker 部署、Nginx 配置、变量列表等）请返回 **[项目首页 (README.md)](../README.md)** 查看。

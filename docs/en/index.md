@@ -4,7 +4,7 @@ layout: home
 hero:
   name: "Yinyun"
   text: "Playback, downloads, and synchronization"
-  tagline: "Deploy and manage a private music service with a Web player, local library, Windows account snapshots, and Subsonic support"
+  tagline: "Deploy and manage a private music service with a Web player, local library, and Subsonic support"
   image:
     src: /icon.svg
     alt: Yinyun
@@ -24,8 +24,8 @@ features:
     details: Scan nested directories under /music and /cache, keep readable source files, and use Boolean search, batch operations, and remastering.
     link: /en/guide/web-player
   - title: Synchronization and Clients
-    details: Keep encrypted Windows account snapshots for disaster recovery and connect Stream Music, LMP, Feishin, and other Subsonic clients.
-    link: /en/guide/sync-server
+    details: Connect Stream Music, LMP, Feishin, and other Subsonic clients to the server.
+    link: /en/guide/getting-started
   - title: Administration
     details: Manage users, snapshots, WebDAV backups, logs, access paths, proxies, and cache limits from the dashboard.
     link: /en/guide/sync-server

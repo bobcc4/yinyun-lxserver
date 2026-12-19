@@ -26,7 +26,7 @@
 
 ---
 
-**音云（Yinyun）** 是一个洛雪魔改的，面向私有部署的音乐服务器，内置 Web 播放器、下载与本地曲库管理，支持独立 Windows 客户端账户快照和 Subsonic 客户端。
+**音云（Yinyun）** 是一个洛雪魔改的，面向私有部署的音乐服务器，内置 Web 播放器、下载与本地曲库管理，支持 Subsonic 客户端。
 
 > [!IMPORTANT]
 > v1.5.0 调整了固定访问入口：根地址 `/` 为 Web 播放器，管理后台为 `/admin`，旧 `/music` 网页入口已删除。`/api`、Subsonic `/rest` 以及 `/server/music` 音频持久化目录不受影响。
@@ -37,8 +37,6 @@
 
 - **服务端：** [bobcc4/yinyun-lxserver](https://github.com/bobcc4/yinyun-lxserver)
   支持使用 Docker 搭建，也提供 Windows、macOS 等平台的安装包。
-- **Windows 客户端：** [bobcc4/yinyun-windows](https://github.com/bobcc4/yinyun-windows)
-  当前仅制作了 Windows 客户端；其他平台更推荐使用成熟的第三方客户端。
 
 **推荐使用方式：** 在 NAS 或服务器上通过 Docker 部署音云服务端，再使用音流、箭头音乐等支持 Subsonic 的第三方客户端连接。客户端填写服务端 `IP:端口`，并使用音云用户名和密码登录即可。
 
@@ -137,13 +135,7 @@ Web 播放器保留两种歌单分享方式：分享给同一服务端的其他�
 
 直接运行源码请使用已包含安全修复的 Node.js 版本：22.23.4 及以上 22.x、24.22.1 及以上 24.x，或 26.12.1 及以上 26.x。生产环境推荐使用 Node.js 24 LTS。
 
-### 方式一：Windows 客户端
-
-独立 [音云 Windows 客户端](https://github.com/bobcc4/yinyun-windows) 连接 NAS 上已部署的服务端，不会在电脑上启动第二套服务。客户端使用服务器地址、同步账户用户名和密码登录，并在 Windows 安全存储中保留加密账户快照。
-
-当服务端容器和全部持久化数据意外丢失时，重新部署服务端并创建相同的小写用户名，客户端会在确认服务端账户为空后提示恢复。音频、缓存与下载任务不在账户快照内。
-
-### 方式二：使用 Docker
+### 方式一：使用 Docker
 
 本项目支持从 Docker Hub 或 GitHub Packages 拉取镜像：
 
@@ -226,9 +218,9 @@ Windows 服务端安装包会在首次启动时选择数据和日志存储位置
 - 下载目录：保存下载到本地曲库的歌曲及歌词。
 - 数据和日志目录：保存账户、歌单、设置、快照和日志。
 
-缓存目录与下载目录可以放在不同磁盘，建议选择有足够空间且权限稳定的文件夹。Windows 客户端是连接 NAS 的独立播放器，不使用这里的 Windows 服务端目录设置。
+缓存目录与下载目录可以放在不同磁盘，建议选择有足够空间且权限稳定的文件夹。
 
-### 方式三：直接运行 (Git Clone)
+### 方式二：直接运行 (Git Clone)
 
 ```bash
 # 1. 克隆项目
@@ -241,7 +233,7 @@ npm ci && npm run build
 npm start
 ```
 
-### 方式四：使用 Release 版本
+### 方式三：使用 Release 版本
 
 1. 在 GitHub Releases 下载压缩包。
 2. 解压后运行 `npm install --production`。

@@ -9,25 +9,24 @@
 ## 部署与运行
 
 - Docker、Docker Compose、源码和 Release 压缩包部署。
-- Windows、macOS、Linux 桌面客户端，支持安装版与便携版。
+- Windows、macOS、Linux 服务端安装包，支持安装版与便携版。
 - Windows x64、x86、ARM64，macOS Intel、Apple Silicon，Linux amd64、ARM64。
 - 桌面端托盘常驻、启动等待、端口冲突处理、存储目录选择及迁移。
 - 管理后台与 Web 播放器路径可分别配置，支持反向代理。
 - `/data`、`/logs`、`/cache`、`/music` 独立持久化。
 
-详见：[快速开始](/guide/getting-started)、[桌面客户端](/guide/desktop)、[配置指南](/guide/configuration)。
+详见：[快速开始](/guide/getting-started)、[配置指南](/guide/configuration)。
 
 ## 账户、同步与安全
 
 - 管理员后台密码与普通同步账户分离。
 - 多用户创建、改名、改密、删除和管理员身份标识。
 - 用户名统一按小写处理，登录时不区分大小写。
-- Windows 客户端加密账户快照、显式恢复和便携备份导入导出。
 - 管理后台密码与同步账户分离，用户数据按账户隔离。
 - 登录会话与长期 Token 管理，支持启停、期限和访问记录。
 - 用户数据、设置、自定义源及曲库目录按账户隔离。
 
-详见：[账户与 Windows 同步](/guide/accounts-sync)、[管理后台](/guide/sync-server)。
+详见：[管理后台](/guide/sync-server)。
 
 ## 搜索、浏览与收藏
 

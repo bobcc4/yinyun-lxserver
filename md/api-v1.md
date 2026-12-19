@@ -47,6 +47,6 @@ Authorization: Bearer <accessToken>
 
 ## 破坏性迁移
 
-裸 `/api/*` 已移除并返回 HTTP `410 Gone`，旧 Web 页面、旧 Windows 客户端和直接调用旧接口的脚本不能继续使用。详细升级步骤见 [API v1 迁移说明](api-v1-migration.md)。
+裸 `/api/*` 已移除并返回 HTTP `410 Gone`，旧 Web 页面和直接调用旧接口的脚本不能继续使用。详细升级步骤见 [API v1 迁移说明](api-v1-migration.md)。
 
 本次升级不改变持久化目录结构，也不创建 `/api/v2`。部署前仍建议备份 `/server/data`、`/server/cache`、`/server/music` 和 `/server/logs`。

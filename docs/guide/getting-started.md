@@ -66,10 +66,6 @@ docker compose up -d
 
 GitHub Release 同时提供 Windows 服务端安装包。首次启动时选择数据和日志目录；运行后可从托盘菜单 **设置与管理** 分别设置缓存目录和下载目录，并选择是否迁移已有文件。两个目录可以位于不同磁盘，修改后需要重启服务端。
 
-## Windows 客户端
-
-服务端部署完成后，可从 [Windows 客户端 Releases](https://github.com/bobcc4/yinyun-windows/releases/latest) 下载安装包。客户端只连接 NAS 服务端，不在电脑上启动第二套服务器；详细说明见[Windows 客户端](/guide/desktop)。
-
 ## 源码运行
 
 ```bash
@@ -104,7 +100,6 @@ npm start
 - 管理后台固定使用 `/admin`。
 - v1.5.0 起旧 `/music` 网页入口已删除，不提供重定向。
 - `SUBSONIC_PATH` 修改 Subsonic 路径，默认 `/rest`。
-- Windows 客户端填写服务根地址，并使用同步账户用户名和密码登录。
 
 这里的网页入口与 NAS 音频目录不同：`/server/music` 仍是下载曲库的容器持久化目录，不会因网页路径调整而变化。
 

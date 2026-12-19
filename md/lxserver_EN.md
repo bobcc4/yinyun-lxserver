@@ -21,7 +21,7 @@
 
 [Documentation](https://bobcc4.github.io/yinyun-lxserver/) | [WebPlayer](../README_EN.md) | [Changelog](../changelog.md)
 
-Yinyun provides a Web player, downloads, a local library, Windows account snapshots, Subsonic, and a visual management dashboard.
+Yinyun provides a Web player, downloads, a local library, Subsonic, and a visual management dashboard.
 
 ## ✨ Sync Server Key Features
 
@@ -62,7 +62,7 @@ Configure access paths, synchronization modes, Subsonic, WebDAV, proxies, cache 
 
 1. **Access Dashboard**: Visit `http://your-ip:9527`.
 2. **Initial Setup**: Change your default password in "System Config" immediately after first login.
-3. **Add User**: Create accounts in the User Management page. The Web player, Windows client, and Subsonic use the account username and password. The default is `admin` / `password`.
+3. **Add User**: Create accounts in the User Management page. The Web player and Subsonic use the account username and password. The default is `admin` / `password`.
 4. **Backup Strategy**: It's highly recommended to configure cloud backup in "WebDAV Sync" for data safety.
 
 > 💡 For more technical details (Docker deployment, Nginx config, variables, etc.), please return to the **[Project Homepage (README_EN.md)](../README_EN.md)**.

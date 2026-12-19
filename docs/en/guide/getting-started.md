@@ -1,6 +1,6 @@
 # Quick Start Deployment Guide
 
-Welcome to Yinyun, a self-hosted music server for Web playback, downloads, local-library management, Windows account snapshots, and Subsonic clients.
+Welcome to Yinyun, a self-hosted music server for Web playback, downloads, local-library management, and Subsonic clients.
 
 ## Infrastructure Dependencies
 
@@ -20,11 +20,7 @@ Before starting this service project, please ensure that the host system (or vir
 
 ## Deployment Execution Plan and Best Practices
 
-### Option 1: Windows Client
-
-After deploying the NAS server, install the separate [Yinyun Windows client](https://github.com/bobcc4/yinyun-windows). It connects with the server URL, account username, and password, and keeps an encrypted local account snapshot. The client does not run a second server on Windows.
-
-### Option 2: Containerized Deployment Based on Docker Engine
+### Option 1: Containerized Deployment Based on Docker Engine
 
 This project supports pulling images from Docker Hub or GitHub Packages:
 

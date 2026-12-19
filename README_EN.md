@@ -22,7 +22,7 @@
 [Documentation](https://bobcc4.github.io/yinyun-lxserver/) | [SyncServer](md/lxserver_EN.md) | [Changelog](changelog.md) | [中文版](README.md)
 
 ---
-**Yinyun** is a self-hosted music server with a Web player, downloads, local-library management, encrypted Windows account snapshots, and Subsonic client support.
+**Yinyun** is a self-hosted music server with a Web player, downloads, local-library management, and Subsonic client support.
 
 Yinyun keeps same-server user playlist sharing and also supports cross-server exchange. The cross-server action lets you choose an expiring link or a JSON export. A public URL must be configured in the admin system settings before generating a link; JSON export remains available without it. The recipient previews local and online matches before importing a normal playlist; local files are reused when available. The exchange does not include audio files, credentials, tokens, proxies, or temporary URLs, and it does not provide LX Music client import compatibility.
 
@@ -116,11 +116,7 @@ Built with **Node.js**, supporting multiple deployment methods.
 For source deployments, use a patched Node.js release: 22.23.4 or later in 22.x, 24.22.1 or later in 24.x, or 26.12.1 or later in 26.x. Node.js 24 LTS is recommended for production.
 
 
-### Option 1: Windows Client
-
-The separate [Yinyun Windows client](https://github.com/bobcc4/yinyun-windows) connects to a server already deployed on your NAS. It signs in with the server URL, account username, and password, and keeps an encrypted local account snapshot for explicit disaster recovery. It does not start a second server on Windows.
-
-### Option 2: Containerized Deployment via Docker
+### Option 1: Containerized Deployment via Docker
 
 This project supports pulling images from Docker Hub or GitHub Packages:
 - **Docker Hub**: `bobcc4/yinyun-lxserver:latest`
@@ -182,7 +178,7 @@ docker compose up -d
 
 Recreating the container does not remove mounted directories. Always keep `/server/data`, `/server/logs`, `/server/cache`, and `/server/music` mounted to persistent storage.
 
-### Option 3: Manual Run (Git Clone)
+### Option 2: Manual Run (Git Clone)
 
 ```bash
 # 1. Clone project
@@ -195,7 +191,7 @@ npm ci && npm run build
 npm start
 ```
 
-### Option 4: Using Release Build
+### Option 3: Using Release Build
 
 1. Download the archive from GitHub Releases.
 2. Extract and run `npm install --production`.
