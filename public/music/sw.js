@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yinyun-player-v2.0.0-r3';
+﻿const CACHE_NAME = 'yinyun-player-v2.0.1-r1';
 const ASSETS_TO_CACHE = [
     '/',
     '/manifest.json',

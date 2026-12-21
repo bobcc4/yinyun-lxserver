@@ -12,6 +12,7 @@ import formidable from 'formidable'
 import musicSdkRaw from '@/modules/utils/musicSdk/index.js'
 const musicSdk = musicSdkRaw as any
 import { initUserApis, callUserApiGetMusicUrl, isSourceSupported, getLoadedApis } from './userApi'
+import { CUSTOM_SOURCE_ERROR, NO_AVAILABLE_SOURCE, getCustomSourceErrorCode } from './customSourceErrors'
 import * as customSourceHandlers from './customSourceHandlers'
 import * as fileCache from './fileCache'
 import { resolveContainedPath } from './pathSafety'
@@ -4357,8 +4358,10 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
             let result: any
 
             let customSourceError: string | null = null
+            let customSourceErrorCode: string | undefined
             let attempts: any[] = []
-            if (isSourceSupported(source, verifiedUsername)) {
+            const hasSupportedSource = isSourceSupported(source, verifiedUsername)
+            if (hasSupportedSource) {
               try {
                 console.log(`[MusicUrl] Using custom source for: ${source} (ReqId: ${reqId || 'None'}, User: ${verifiedUsername})`)
 
@@ -4372,11 +4375,13 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
               } catch (userApiError: any) {
                 console.error(`[MusicUrl] Custom source failed:`, userApiError.message)
                 customSourceError = userApiError.message
+                customSourceErrorCode = getCustomSourceErrorCode(userApiError.message)
                 attempts = userApiError.attempts || []
                 // 不抛出错误，继续尝试内置源
               }
             } else {
               // isSourceSupported = false: 无任何自定义源支持此平台，立即通知前端
+              customSourceErrorCode = NO_AVAILABLE_SOURCE
               void pushProgress({ name: '系统', status: 'fail', message: `未找到支持 ${source} 平台的自定义源，请在设置中添加或启用相关源` })
             }
 
@@ -4384,6 +4389,7 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
             if (!result) {
               const errMsg = customSourceError || `未找到支持 ${source} 平台的自定义源，请在设置中添加或启用相关源`
               const err: any = new Error(errMsg)
+              err.errorCode = customSourceErrorCode || (hasSupportedSource ? CUSTOM_SOURCE_ERROR : NO_AVAILABLE_SOURCE)
               err.attempts = attempts
               throw err
             }
@@ -4408,7 +4414,7 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
             console.error('[MusicUrl] Error:', err.message)
             // [Fix] Return 500 but with specific error JSON to let frontend show detailed toast
             res.writeHead(500, { 'Content-Type': 'application/json' })
-            res.end(JSON.stringify({ error: err.message, code: 500, attempts: err.attempts }))
+            res.end(JSON.stringify({ error: err.message, code: 500, errorCode: err.errorCode || null, attempts: err.attempts }))
           }
         })
         return

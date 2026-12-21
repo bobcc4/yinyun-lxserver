@@ -161,6 +161,40 @@ let lastLyricSongId = null; // 追踪上次加载歌词的歌曲ID
 
 let currentRecoveryState = null; // 播放失败自动恢复状态管理
 
+// 音源级永久错误与连续播放失败熔断：避免失效音源导致无限换源/自动下一首。
+const PLAYBACK_FAILURE_LIMIT = 3;
+let consecutivePlaybackFailures = 0;
+let autoSkipSuspended = false;
+let sourceFailureToastShown = false;
+const PERMANENT_SOURCE_ERROR_PATTERN = /密钥版本已更新|重新获取最新脚本|音源脚本密钥|密钥(?:已)?(?:过期|失效|无效)|授权(?:已)?(?:过期|失效|失败|无效)|脚本(?:已)?过期|license\s*(?:expired|invalid|required)|key\s*(?:version|expired|invalid)/i;
+
+function isPermanentSourceFailure(error) {
+    const code = String(error?.errorCode || '');
+    if (code === 'CUSTOM_SOURCE_UNAVAILABLE' || code === 'NO_AVAILABLE_SOURCE') return true;
+    return PERMANENT_SOURCE_ERROR_PATTERN.test(String(error?.message || ''));
+}
+
+function resetPlaybackFailureGuard() {
+    consecutivePlaybackFailures = 0;
+    autoSkipSuspended = false;
+    sourceFailureToastShown = false;
+}
+
+function stopForPermanentSourceFailure(error) {
+    if (window._autoSkipTimer) {
+        clearTimeout(window._autoSkipTimer);
+        window._autoSkipTimer = null;
+    }
+    currentRecoveryState = null;
+    autoSkipSuspended = true;
+    setPlayerStatus('音源不可用');
+    if (!sourceFailureToastShown) {
+        showError(error?.message || '当前音源不可用，请更新音源脚本后重试');
+        sourceFailureToastShown = true;
+    }
+    updatePlayButton(false);
+}
+
 // 从 localStorage 加载设置
 try {
     const saved = localStorage.getItem('lx_settings');
@@ -3328,6 +3362,7 @@ function createPlaybackGuard({ requestId, song, index, quality, sourceType, noPl
 
     function onPlaying() {
         if (!isCurrent()) return;
+        resetPlaybackFailureGuard();
         started = true;
         lastPlaybackTime = audio.currentTime || 0;
         clearTimers();
@@ -3928,7 +3963,10 @@ async function fetchSongUrl(song, quality, isRetry = false, isSilent = false) {
                 result = await res.json();
                 if (result.error) errorMsg = result.error;
             } catch (e) { }
-            throw { message: errorMsg, attempts: result.attempts };
+            const playbackError = new Error(errorMsg);
+            if (result.errorCode) playbackError.errorCode = result.errorCode;
+            playbackError.attempts = result.attempts;
+            throw playbackError;
         }
 
         const result = await res.json();
@@ -4324,6 +4362,7 @@ window.updateServerCacheConfig = updateServerCacheConfig; // Expose global
  */
 function playFromView(index) {
     if (!viewingPlaylist || !viewingPlaylist[index]) return;
+    resetPlaybackFailureGuard();
     // Update playlist and scope when user explicitly clicks a song to play
     updatePlaylist(viewingPlaylist, index, currentSearchScope);
 }
@@ -4331,6 +4370,11 @@ window.playFromView = playFromView;
 
 async function runRecoveryFlow(error) {
     if (!currentRecoveryState) return;
+
+    if (isPermanentSourceFailure(error)) {
+        stopForPermanentSourceFailure(error);
+        return;
+    }
 
     const { steps, currentStepIndex } = currentRecoveryState;
     if (currentStepIndex >= steps.length) {
@@ -4390,6 +4434,27 @@ async function runRecoveryFlow(error) {
             error.message.includes('未找到支持') ||
             error.message.includes('not supported')
         );
+        if (autoSkipSuspended) {
+            setPlayerStatus('自动切歌已暂停');
+            updatePlayButton(false);
+            return;
+        }
+        consecutivePlaybackFailures++;
+        if (consecutivePlaybackFailures >= PLAYBACK_FAILURE_LIMIT) {
+            autoSkipSuspended = true;
+            currentRecoveryState = null;
+            if (window._autoSkipTimer) {
+                clearTimeout(window._autoSkipTimer);
+                window._autoSkipTimer = null;
+            }
+            setPlayerStatus('连续播放失败，已暂停自动切歌');
+            if (!sourceFailureToastShown) {
+                showError('连续播放失败，已暂停自动切歌；请检查音源或手动选歌');
+                sourceFailureToastShown = true;
+            }
+            updatePlayButton(false);
+            return;
+        }
         setPlayerStatus('播放失败，即将跳过', null, true);
         if (window._autoSkipTimer) clearTimeout(window._autoSkipTimer);
         window._autoSkipTimer = setTimeout(() => playNext(), isPlatformNotSupported ? 2000 : 3000);
