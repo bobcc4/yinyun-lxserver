@@ -129,6 +129,26 @@ test('account snapshots restore data and reject unsafe or conflicting restores',
     )
     assert.equal((await buildAccountSyncSnapshot('invalid')).empty, true)
 
+    const restoreUserDir = getUserSpace('restore').dataManage.userDir
+    fs.writeFileSync(path.join(restoreUserDir, 'subsonic.json'), JSON.stringify({
+      scrobbles: [{ id: 'tx_state', time: 1700000000000 }],
+      playqueue: { ids: ['tx_state'], current: 'tx_state', changed: 1700000000000 },
+    }))
+    fs.writeFileSync(path.join(restoreUserDir, 'radioStations.json'), JSON.stringify({
+      stations: [{ id: 'radio_usr_state', name: 'State Radio', streamUrl: 'https://radio.example/live.mp3' }],
+    }))
+    const stateSnapshot = await buildAccountSyncSnapshot('restore')
+    assert.equal(stateSnapshot.empty, false)
+    assert.equal((stateSnapshot.data.subsonic as any).scrobbles[0].id, 'tx_state')
+    assert.equal((stateSnapshot.data.radioStations as any)[0].name, 'State Radio')
+
+    fs.rmSync(path.join(restoreUserDir, 'subsonic.json'), { force: true })
+    fs.rmSync(path.join(restoreUserDir, 'radioStations.json'), { force: true })
+    await restoreAccountSyncSnapshot('restore', stateSnapshot)
+    const restoredState = await buildAccountSyncSnapshot('restore')
+    assert.equal((restoredState.data.subsonic as any).scrobbles[0].id, 'tx_state')
+    assert.equal((restoredState.data.radioStations as any)[0].id, 'radio_usr_state')
+
     const oversizeEmpty = await buildAccountSyncSnapshot('oversize')
     const oversize = {
       ...oversizeEmpty,

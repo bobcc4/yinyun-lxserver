@@ -1747,6 +1747,12 @@ class App {
             if (form.elements['user.cacheSizeLimit']) {
                 form.elements['user.cacheSizeLimit'].value = config['user.cacheSizeLimit'] || 2000;
             }
+            if (form.elements['cache.maxAgeDays']) {
+                form.elements['cache.maxAgeDays'].value = config['cache.maxAgeDays'] ?? 14;
+            }
+            if (form.elements['cache.unplayedMaxAgeDays']) {
+                form.elements['cache.unplayedMaxAgeDays'].value = config['cache.unplayedMaxAgeDays'] ?? 7;
+            }
             if (form.elements['system.allowUnsafeVM']) {
                 form.elements['system.allowUnsafeVM'].checked = config['system.allowUnsafeVM'] === true;
             }
@@ -1812,6 +1818,9 @@ class App {
             }
             if (form.elements['subsonic.lyricTranslation']) {
                 form.elements['subsonic.lyricTranslation'].checked = config['subsonic.lyricTranslation'] !== false;
+            }
+            if (form.elements['subsonic.publicLyricFallback']) {
+                form.elements['subsonic.publicLyricFallback'].checked = config['subsonic.publicLyricFallback'] !== false;
             }
             await this.loadExternalLibraries();
         } catch (err) {
@@ -1957,6 +1966,8 @@ class App {
             'user.enableLoginCacheRestriction': formData.get('user.enableLoginCacheRestriction') === 'on',
             'user.enableCacheSizeLimit': formData.get('user.enableCacheSizeLimit') === 'on',
             'user.cacheSizeLimit': parseInt(formData.get('user.cacheSizeLimit')) || 2000,
+            'cache.maxAgeDays': Math.max(0, parseInt(formData.get('cache.maxAgeDays')) || 0),
+            'cache.unplayedMaxAgeDays': Math.max(0, parseInt(formData.get('cache.unplayedMaxAgeDays')) || 0),
             'frontend.password': formData.get('frontend.password'),
             'admin.path': (formData.get('admin.path') || '').trim() || '/admin',
             'server.publicUrl': (formData.get('server.publicUrl') || '').trim(),
@@ -1975,6 +1986,7 @@ class App {
             'subsonic.onlineSearchMode': formData.get('subsonic.onlineSearchMode') || 'fallback',
             'subsonic.onlineSearchSources': (formData.get('subsonic.onlineSearchSources') || '').trim() || 'tx,wy,kw,kg,mg',
             'subsonic.lyricTranslation': formData.get('subsonic.lyricTranslation') === 'on',
+            'subsonic.publicLyricFallback': formData.get('subsonic.publicLyricFallback') === 'on',
             'singer.sourcePriority': formData.get('singer.sourcePriority'),
             'system.allowUnsafeVM': formData.get('system.allowUnsafeVM') === 'on',
         };

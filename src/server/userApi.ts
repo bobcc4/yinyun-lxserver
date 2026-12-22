@@ -12,6 +12,7 @@ import { getProxyAgent } from '@/modules/utils/proxy.js'
 import { tryNormalizeUsername } from '@/utils/username'
 import { isSourceSharedWithUser } from './customSourceSharing'
 import { isSourcePlatformEnabled } from './customSourcePlatformPreferences'
+import { logNetworkFailure } from './networkDiagnostics'
 const inflate = promisify(zlib.inflate)
 const deflate = promisify(zlib.deflate)
 
@@ -81,6 +82,11 @@ const validateMusicUrl = async (value: unknown): Promise<string> => {
         return response.url || value
     } catch (error: any) {
         if (error?.name === 'AbortError') throw new Error(`播放链接探测超时 (${MUSIC_URL_PROBE_TIMEOUT / 1000} 秒)`)
+        let probeHost = ''
+        try { probeHost = new URL(value).host } catch { /* ignore */ }
+        if (error?.cause || /fetch failed/i.test(String(error?.message || ''))) {
+            logNetworkFailure('MusicUrlProbe', error, { host: probeHost })
+        }
         throw error
     } finally {
         clearTimeout(timeout)

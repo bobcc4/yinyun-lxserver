@@ -65,6 +65,8 @@ export const File = {
   userSoundEffectsJSON: 'soundEffects.json',
   userTokensJSON: 'token.json',
   userNetworkPlaylistCheckJSON: 'networkPlaylistCheck.json',
+  subsonicJSON: 'subsonic.json',
+  radioStationsJSON: 'radioStations.json',
   listDir: 'list',
   listSnapshotDir: 'snapshot',
   listSnapshotInfoJSON: 'snapshotInfo.json',

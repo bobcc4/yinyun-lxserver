@@ -205,6 +205,11 @@ declare namespace LX {
     'subsonic.lyricTranslation'?: boolean
 
     /**
+     * Subsonic 歌词未命中时是否启用公开词库兜底 (默认 true)
+     */
+    'subsonic.publicLyricFallback'?: boolean
+
+    /**
      * 歌手信息源优先级
      */
     'singer.sourcePriority': Array<'tx' | 'wy'>
@@ -216,6 +221,14 @@ declare namespace LX {
      * 缓存命名规则
      */
     'cache.namingPattern'?: string
+    /**
+     * 播放缓存按天清理 (0 表示关闭)
+     */
+    'cache.maxAgeDays'?: number
+    /**
+     * 未播放缓存优先清理天数 (0 表示关闭)
+     */
+    'cache.unplayedMaxAgeDays'?: number
     /**
      * 缓存存储位置
      */

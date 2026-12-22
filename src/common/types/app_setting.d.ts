@@ -165,11 +165,6 @@ declare global {
       'player.isSwapLyricTranslationAndRoma': boolean
 
       /**
-       * 是否将歌词从简体转换为繁体
-       */
-      'player.isS2t': boolean
-
-      /**
        * 是否播放卡拉OK歌词
        */
       'player.isPlayLxlrc': boolean

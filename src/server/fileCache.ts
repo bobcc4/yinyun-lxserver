@@ -21,6 +21,7 @@ import {
     getExternalMusicPath,
     listExternalMusicLibraries,
 } from './externalMusicLibraries'
+import { readScrobbles } from './subsonic/store'
 
 // --- Cache Naming Patterns ---
 export const CACHE_NAMING_PATTERNS = {
@@ -3102,7 +3103,13 @@ export const serveCacheFile = (
 
 export const getCacheStats = (username?: string) => {
     const roots = ['cache', 'music']
-    const result: any = { cache: { totalSize: 0, fileCount: 0 }, music: { totalSize: 0, fileCount: 0 }, totalSize: 0, fileCount: 0 }
+    const result: any = {
+        cache: { totalSize: 0, fileCount: 0 },
+        music: { totalSize: 0, fileCount: 0 },
+        totalSize: 0,
+        fileCount: 0,
+        sizeLimitScope: 'cache',
+    }
     const normalizedUsername = normalizeCacheUsername(username)
     for (const folder of roots) {
         const dir = getCacheDir(normalizedUsername, folder === 'music')
@@ -3121,6 +3128,9 @@ export const getCacheStats = (username?: string) => {
             }
         }
     }
+    // 容量限制、按天清理都只针对 /cache；/music 仅作信息展示。
+    result.totalSize = result.cache.totalSize
+    result.fileCount = result.cache.fileCount
     return result
 }
 
@@ -3171,36 +3181,147 @@ export const clearLyricCache = (username?: string) => {
     return { deletedCount, freedSize }
 }
 
+const normalizeCleanupSongId = (value: unknown): string =>
+    String(value || '').trim().replace(/^(al-|ar-|tr-|sg-|mg-)/, '')
+
+const getCacheItemPlayedIds = (item: any, filename: string): string[] => {
+    const ids = new Set<string>()
+    const add = (value: unknown) => {
+        const raw = String(value || '').trim()
+        if (!raw) return
+        ids.add(raw)
+        ids.add(normalizeCleanupSongId(raw))
+    }
+    add(item?.id)
+    add(item?.songmid)
+    add(item?.filename)
+    add(path.parse(filename).name)
+    if (item?.source && item?.songmid) add(`${item.source}_${item.songmid}`)
+    return Array.from(ids)
+}
+
+/**
+ * 容量/按天清理只作用于播放缓存 /cache。
+ * /music、外部音乐库和用户自定义目录永远不在这里删除；播放历史用于让未播放缓存优先过期。
+ */
 export const checkAndCleanupCache = async (username?: string) => {
-    const config = (global as any).lx.config
-    if (!config || !config['user.enableCacheSizeLimit']) return
-    const { totalSize } = getCacheStats(username)
-    const limitBytes = (config['user.cacheSizeLimit'] || 2000) * 1024 * 1024
-    if (totalSize <= limitBytes) return
-    const roots: Array<'cache' | 'music'> = ['cache', 'music']
-    const allFiles: Array<{ path: string, size: number, mtime: number }> = []
+    const config = (global as any).lx?.config
+    if (!config) return { deletedCount: 0, freedSize: 0 }
+
+    const maxAgeDays = Number(config['cache.maxAgeDays'] ?? 14)
+    const unplayedMaxAgeDays = Number(config['cache.unplayedMaxAgeDays'] ?? 7)
+    const maxAgeMs = Number.isFinite(maxAgeDays) && maxAgeDays > 0 ? maxAgeDays * 86400000 : 0
+    const unplayedAgeMs = maxAgeMs > 0 && Number.isFinite(unplayedMaxAgeDays) && unplayedMaxAgeDays > 0
+        ? unplayedMaxAgeDays * 86400000
+        : 0
+    const rawLimit = Number(config['user.cacheSizeLimit'])
+    const limitBytes = config['user.enableCacheSizeLimit'] && Number.isFinite(rawLimit) && rawLimit > 0
+        ? rawLimit * 1024 * 1024
+        : 0
+    if (!maxAgeMs && !limitBytes) return { deletedCount: 0, freedSize: 0 }
+
     const normalizedUsername = normalizeCacheUsername(username)
-    for (const folder of roots) {
-        const dir = getCacheDir(normalizedUsername, folder === 'music')
-        if (!fs.existsSync(dir)) continue
-        const files = fs.readdirSync(dir)
-        for (const file of files) {
-            try {
-                const filePath = path.join(dir, file)
-                const stats = fs.statSync(filePath)
-                allFiles.push({ path: filePath, size: stats.size, mtime: stats.mtime.getTime() })
-            } catch (e) { }
+    const dir = getCacheDir(normalizedUsername, false)
+    if (!fs.existsSync(dir)) return { deletedCount: 0, freedSize: 0 }
+
+    const index = indexManager.load(normalizedUsername, 'cache')
+    const indexByFilename = new Map<string, any>()
+    for (const item of index.values()) {
+        if (item?.filename) indexByFilename.set(item.filename, item)
+    }
+
+    const playedIds = new Set<string>()
+    let hasPlaybackHistory = false
+    try {
+        const scrobbles = readScrobbles(normalizedUsername)
+        hasPlaybackHistory = scrobbles.length > 0
+        for (const entry of scrobbles) {
+            playedIds.add(entry.id)
+            playedIds.add(normalizeCleanupSongId(entry.id))
+        }
+    } catch {
+        // 没有播放历史时只按普通保留天数清理，不做“未播放优先”
+    }
+
+    const now = Date.now()
+    const files: Array<{
+        filename: string
+        filePath: string
+        size: number
+        mtime: number
+        unplayed: boolean
+    }> = []
+    for (const filename of fs.readdirSync(dir)) {
+        const ext = path.extname(filename).toLowerCase()
+        if (!['.mp3', '.flac', '.m4a', '.ogg', '.wav', '.ape', '.lrc'].includes(ext)) continue
+        const filePath = path.join(dir, filename)
+        try {
+            const stat = fs.statSync(filePath)
+            if (!stat.isFile()) continue
+            const item = indexByFilename.get(filename)
+            const isAudio = !filename.toLowerCase().endsWith('.lrc')
+            let unplayed = false
+            if (isAudio && unplayedAgeMs && hasPlaybackHistory) {
+                const ids = item ? getCacheItemPlayedIds(item, filename) : [normalizeCleanupSongId(filename)]
+                unplayed = !ids.some(id => playedIds.has(id))
+            }
+            files.push({ filename, filePath, size: stat.size, mtime: stat.mtimeMs, unplayed })
+        } catch { }
+    }
+
+    const deletedFilenames = new Set<string>()
+    let deletedCount = 0
+    let freedSize = 0
+    const deleteFile = (file: typeof files[number]) => {
+        try {
+            fs.unlinkSync(file.filePath)
+            deletedFilenames.add(file.filename)
+            deletedCount++
+            freedSize += file.size
+            return true
+        } catch {
+            return false
         }
     }
-    allFiles.sort((a, b) => a.mtime - b.mtime)
-    let currentSize = totalSize
-    const targetSize = limitBytes * 0.95
-    let deletedCount = 0
-    for (const file of allFiles) {
-        if (currentSize <= targetSize) break
-        try { fs.unlinkSync(file.path); currentSize -= file.size; deletedCount++ } catch (e) { }
+
+    // 1) 普通保留天数 / 未播放加速保留天数
+    for (const file of files) {
+        const age = now - file.mtime
+        if ((maxAgeMs && age > maxAgeMs) || (unplayedAgeMs && file.unplayed && age > unplayedAgeMs)) {
+            deleteFile(file)
+        }
     }
-    console.log(`[FileCache] Cleaned up ${deletedCount} files for ${normalizedUsername}`)
+
+    // 2) 容量限制：只对剩余 /cache 文件按“未播放优先 + 最旧优先”滚动清理
+    if (limitBytes) {
+        const remaining = files.filter(file => !deletedFilenames.has(file.filename))
+        let currentSize = remaining.reduce((total, file) => total + file.size, 0)
+        if (currentSize > limitBytes) {
+            const targetSize = limitBytes * 0.95
+            remaining.sort((a, b) => (Number(b.unplayed) - Number(a.unplayed)) || (a.mtime - b.mtime))
+            for (const file of remaining) {
+                if (currentSize <= targetSize) break
+                if (deleteFile(file)) currentSize -= file.size
+            }
+        }
+    }
+
+    if (deletedCount) {
+        let indexChanged = false
+        for (const [key, item] of index) {
+            if (item?.filename && deletedFilenames.has(item.filename) && !fs.existsSync(path.join(dir, item.filename))) {
+                index.delete(key)
+                indexChanged = true
+            } else if (item?.lyricFilename && deletedFilenames.has(item.lyricFilename) && !fs.existsSync(path.join(dir, item.lyricFilename))) {
+                item.hasLyric = false
+                item.lyricFilename = undefined
+                indexChanged = true
+            }
+        }
+        if (indexChanged) indexManager.save(normalizedUsername, 'cache')
+        console.log(`[FileCache] Cleaned up ${deletedCount} files in /cache for ${normalizedUsername}`)
+    }
+    return { deletedCount, freedSize }
 }
 /**
  * Switch files between 'cache' and 'music' folders

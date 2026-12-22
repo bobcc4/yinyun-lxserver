@@ -18,6 +18,27 @@ import { getAudioQualityFormat, getUpstreamAudioContentType, hasUsableQualityEnt
 import { getPlaybackResolver } from '@/server/playbackResolverRegistry'
 import { normalizeSubsonicSourcePriority, sortSubsonicSongResults, SUBSONIC_SOURCE_PRIORITY_VALUE } from '@/server/subsonicSearch'
 import { getAlbumArtist } from '@/server/utils/songInfo'
+import { getArtistIndexKey } from '@/server/utils/artistIndex'
+import { fetchExtendedLyric } from '@/server/discover/extendedLyrics'
+import { buildQueryVariants } from '@/server/utils/zhConvert'
+import { withTimeout } from './subsonic/utils'
+import {
+    appendScrobbles,
+    readBookmarks,
+    readLocalStarred,
+    readPlayQueue,
+    readScrobbles,
+    setLocalStarred,
+    withSubsonicLock,
+    writeBookmarks,
+    writePlayQueue,
+} from './subsonic/store'
+import {
+    addRadioStation,
+    listRadioStations,
+    removeRadioStation,
+    updateRadioStation,
+} from './subsonic/radioStations'
 // @ts-ignore
 import musicSdkRaw from '@/modules/utils/musicSdk/index.js'
 const musicSdk = musicSdkRaw as any
@@ -35,6 +56,13 @@ class SubsonicHandler {
     private readonly VERSION = '1.16.1'
     private readonly SERVER_VERSION = APP_VERSION
     private readonly LOCAL_MUSIC_SNAPSHOT_TTL = 60_000
+    private readonly playbackReportState = new Map<string, {
+        id: string
+        positionMs: number
+        state: string
+        playbackRate: number
+        updatedAt: number
+    }>()
 
     // 预缓存歌曲 ID -> 封面 URL，避免 getCoverArt 重新请求 SDK
     private songPicUrlCache = new Map<string, string>()
@@ -327,7 +355,17 @@ class SubsonicHandler {
                     return this.handleGetGenres(res, username, format)
 
                 case 'getInternetRadioStations':
-                    return this.handleGetInternetRadioStations(res, format)
+                    return this.handleGetInternetRadioStations(res, username, format)
+
+                case 'createInternetRadioStation':
+                    return this.handleCreateInternetRadioStation(res, username, params, format)
+
+                case 'updateInternetRadioStation':
+                    return this.handleUpdateInternetRadioStation(res, username, params, format)
+
+                case 'deleteInternetRadioStation':
+                case 'deleteInternetRadioStations':
+                    return this.handleDeleteInternetRadioStations(res, username, params, format)
 
                 case 'getAlbumList':
                     return this.handleGetAlbumList(res, username, params, format, false)
@@ -384,6 +422,31 @@ class SubsonicHandler {
                 case 'getTopSongs':
                     return this.handleGetTopSongs(res, username, params, format)
 
+                case 'getAlbumInfo':
+                case 'getAlbumInfo2':
+                    return this.handleGetAlbumInfo(res, username, params, format)
+
+                case 'getBookmarks':
+                    return this.handleGetBookmarks(res, username, format)
+
+                case 'createBookmark':
+                    return this.handleCreateBookmark(res, username, params, format)
+
+                case 'deleteBookmark':
+                    return this.handleDeleteBookmark(res, username, params, format)
+
+                case 'savePlayQueue':
+                    return this.handleSavePlayQueue(res, username, params, format)
+
+                case 'getPlayQueue':
+                    return this.handleGetPlayQueue(res, username, format)
+
+                case 'savePlayQueueByIndex':
+                    return this.handleSavePlayQueueByIndex(res, username, params, format)
+
+                case 'getPlayQueueByIndex':
+                    return this.handleGetPlayQueueByIndex(res, username, format)
+
                 case 'updatePlaylist':
                     return this.handleUpdatePlaylist(res, username, params, format)
 
@@ -391,10 +454,13 @@ class SubsonicHandler {
                     return this.handleDeletePlaylist(res, username, params, format)
 
                 case 'scrobble':
-                    return this.sendResponse(res, {}, format)
+                    return this.handleScrobble(res, username, params, format)
+
+                case 'reportPlayback':
+                    return this.handleReportPlayback(res, username, params, format)
 
                 case 'getNowPlaying':
-                    return this.sendResponse(res, { nowPlaying: { entry: [] } }, format)
+                    return this.handleGetNowPlaying(res, username, format)
 
                 case 'getScanStatus':
                 case 'startScan':
@@ -1037,27 +1103,46 @@ class SubsonicHandler {
     }
 
     private async handleGetIndexes(res: http.ServerResponse, username: string, format: string) {
-        const localItems = await this.getLocalMusicItems(username)
-        const localDirectory = {
-            id: 'local_music',
-            parent: '1',
-            title: '本地音乐',
-            name: '本地音乐',
-            isDir: true,
-            songCount: localItems.length,
-            coverArt: localItems[0] ? this.getLocalFileId(localItems[0]) : 'logo',
+        const artists = await this.buildArtistEntries(username)
+        const buckets = new Map<string, any[]>()
+        for (const artist of artists) {
+            const key = getArtistIndexKey(artist.name)
+            if (!buckets.has(key)) buckets.set(key, [])
+            buckets.get(key)!.push(artist)
         }
-        const indexes = {
-            lastModified: 0,
-            ignoredArticles: 'The An A Die Das Ein',
-            child: [localDirectory],
+        const keys = Array.from(buckets.keys())
+            .sort((a, b) => ((a === '#' ? 1 : 0) - (b === '#' ? 1 : 0)) || a.localeCompare(b))
+        const lastModified = Date.now()
+        const ignoredArticles = 'The An A Die Das Ein'
+
+        if (format === 'json') {
+            const child = keys.map(key => ({
+                name: key,
+                artist: (buckets.get(key) || []).map(artist => ({
+                    id: artist.id,
+                    name: artist.name,
+                    albumCount: artist.albumCount || 0,
+                })),
+            }))
+            return this.sendResponse(res, { indexes: { lastModified, ignoredArticles, child } }, format)
         }
 
-        if (format === 'json') return this.sendResponse(res, { indexes }, format)
+        const child = keys.map(key => ({
+            attrs: { name: key },
+            children: {
+                artist: (buckets.get(key) || []).map(artist => ({
+                    attrs: {
+                        id: artist.id,
+                        name: artist.name,
+                        albumCount: artist.albumCount || 0,
+                    },
+                })),
+            },
+        }))
         return this.sendResponse(res, {
             indexes: {
-                attrs: { lastModified: 0, ignoredArticles: indexes.ignoredArticles },
-                children: { child: [{ attrs: localDirectory }] },
+                attrs: { lastModified, ignoredArticles },
+                children: { child },
             },
         }, format)
     }
@@ -1221,26 +1306,39 @@ class SubsonicHandler {
 
         try {
             const userSpace = getUserSpace(username)
+            const syncedMusics: LX.Music.MusicInfo[] = []
+            const syncedSongIds: string[] = []
+            const localSongIds: string[] = []
+            for (const rawSongId of songIds) {
+                const songId = this.normalizeEntryId(rawSongId)
+                const found = await this.findMusicById(username, songId)
+                if (!found) return this.sendError(res, 70, 'Song not found: ' + songId, format)
+                const syncableMusic = this.toSyncedPlaylistMusic(found.music)
+                if (syncableMusic) {
+                    if (shouldStar) syncedMusics.push(syncableMusic)
+                    else syncedSongIds.push(syncableMusic.id)
+                } else {
+                    localSongIds.push(found.music.id)
+                }
+            }
+
             if (shouldStar) {
-                const musics: LX.Music.MusicInfo[] = []
-                for (const songId of songIds) {
-                    const found = await this.findMusicById(username, songId)
-                    if (!found) return this.sendError(res, 70, 'Song not found: ' + songId, format)
-                    const syncableMusic = this.toSyncedPlaylistMusic(found.music)
-                    if (!syncableMusic) return this.sendError(res, 70, 'Song is not mapped to the online library: ' + songId, format)
-                    musics.push(syncableMusic)
+                if (syncedMusics.length) {
+                    await userSpace.listManage.listDataManage.listMusicAdd('love', syncedMusics, 'bottom')
                 }
-                await userSpace.listManage.listDataManage.listMusicAdd('love', musics, 'bottom')
-            } else {
-                const syncedSongIds: string[] = []
-                for (const songId of songIds) {
-                    const found = await this.findMusicById(username, songId)
-                    syncedSongIds.push(found ? (this.toSyncedPlaylistMusic(found.music)?.id || songId) : songId)
-                }
+            } else if (syncedSongIds.length) {
                 await userSpace.listManage.listDataManage.listMusicRemove('love', syncedSongIds)
             }
 
-            await userSpace.listManage.createSnapshot()
+            if (localSongIds.length) {
+                await withSubsonicLock(username, async () => {
+                    for (const id of localSongIds) setLocalStarred(username, id, shouldStar)
+                })
+            }
+
+            if (syncedMusics.length || syncedSongIds.length) {
+                await userSpace.listManage.createSnapshot()
+            }
             return this.sendResponse(res, {}, format)
         } catch (err: any) {
             console.error(`[Subsonic] ${shouldStar ? 'star' : 'unstar'} error:`, err)
@@ -1635,7 +1733,7 @@ class SubsonicHandler {
     }
 
     private async handleGetSong(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
-        const id = params.get('id')
+        const id = this.normalizeEntryId(params.get('id') || '')
         if (!id) return this.sendError(res, 10, 'Required parameter is missing: id', format)
 
         let music: LX.Music.MusicInfo | null = null
@@ -1667,10 +1765,11 @@ class SubsonicHandler {
 
         if (!music) return this.sendError(res, 70, 'Song not found: ' + id, format)
 
+        const isStarred = listId === 'love' || !!readLocalStarred(username)[music.id]
         if (format === 'json') {
-            return this.sendResponse(res, { song: this.musicToSongFlat(music, listId, undefined, listId === 'love') }, format)
+            return this.sendResponse(res, { song: this.musicToSongFlat(music, listId, undefined, isStarred) }, format)
         }
-        return this.sendResponse(res, { song: this.musicToSongXml(music, listId, undefined, listId === 'love') }, format)
+        return this.sendResponse(res, { song: this.musicToSongXml(music, listId, undefined, isStarred) }, format)
     }
 
     private async handleGetMusicDirectory(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
@@ -1797,6 +1896,76 @@ class SubsonicHandler {
         }, format)
     }
 
+    /**
+     * 基于真实播放历史(scrobble)构造专辑列表：
+     * - recent：按专辑最后一次播放时间降序；
+     * - frequent：按专辑累计播放次数降序。
+     */
+    private async buildPlayedAlbums(
+        username: string,
+        history: Array<{ id: string, time: number }>,
+        type: 'recent' | 'frequent',
+        limit: number,
+    ): Promise<any[]> {
+        const stats = new Map<string, { count: number, lastTime: number, song: any, duration: number, songIds: Set<string> }>()
+        for (const entry of history.slice(-400)) {
+            const found = await this.findMusicById(username, this.normalizeEntryId(entry.id))
+            if (!found) continue
+            const music = found.music
+            const meta = (music as any).meta || {}
+            const source = music.source || 'local'
+            const songId = String((music as any).songmid || music.id || '')
+            const rawAlbumId = String(meta.albumId || (music as any).albumId || '')
+            const albumId = rawAlbumId ? `alb_${source}_${rawAlbumId}` : `alb_${source}_${songId}`
+            const current = stats.get(albumId)
+            if (!current) {
+                stats.set(albumId, {
+                    count: 1,
+                    lastTime: entry.time,
+                    song: music,
+                    duration: this.parseDuration(music.interval),
+                    songIds: new Set([songId]),
+                })
+            } else {
+                current.count++
+                current.duration += this.parseDuration(music.interval)
+                if (songId) current.songIds.add(songId)
+                if (entry.time > current.lastTime) {
+                    current.lastTime = entry.time
+                    current.song = music
+                }
+            }
+        }
+        const list = Array.from(stats.entries()).map(([albumId, info]) => {
+            const music = info.song
+            const meta = (music as any).meta || {}
+            const source = music.source || 'local'
+            const artist = music.singer || 'Unknown Artist'
+            const artistId = (music as any).singerId
+                ? `art_${source}_${(music as any).singerId}`
+                : `artist_${artist}`
+            return {
+                id: albumId,
+                name: meta.albumName || music.name || 'Unknown Album',
+                title: meta.albumName || music.name || 'Unknown Album',
+                album: meta.albumName || music.name || 'Unknown Album',
+                artist,
+                artistId,
+                isDir: true,
+                coverArt: music.img || albumId,
+                songCount: info.songIds.size,
+                duration: info.duration,
+                created: new Date(info.lastTime).toISOString(),
+                playCount: info.count,
+                year: meta.publishTime ? parseInt(String(meta.publishTime).slice(0, 4), 10) || undefined : undefined,
+            }
+        })
+        list.sort((a, b) => type === 'frequent'
+            ? (b.playCount - a.playCount) || (new Date(b.created).getTime() - new Date(a.created).getTime())
+            : (new Date(b.created).getTime() - new Date(a.created).getTime()))
+        return list.slice(0, Math.max(1, limit))
+    }
+
     private async handleGetAlbumList(
         res: http.ServerResponse,
         username: string,
@@ -1809,13 +1978,21 @@ class SubsonicHandler {
         const offset = parseInt(params.get('offset') || '0')
 
         let albums: any[] = []
+        let recommendPool: any[] = []
 
-        // [推荐逻辑] 根据 type 处理推荐。只有 offset=0 时才展示推荐，便于发现
-        if ((type === 'recent' || type === 'random' || type === 'byGenre') && offset === 0) {
+        // recent / frequent 优先使用真实播放历史，而不是在线推荐。
+        if (type === 'recent' || type === 'frequent') {
+            const history = readScrobbles(username)
+            if (history.length) {
+                recommendPool = await this.buildPlayedAlbums(username, history, type, offset + size)
+            }
+        }
+
+        // 没有播放历史时保留原有的推荐兜底；newest/random/byGenre 也走这里。
+        if (!recommendPool.length && (type === 'recent' || type === 'newest' || type === 'random' || type === 'byGenre')) {
             try {
                 if (type === 'byGenre') {
                     const genreNameOrId = params.get('genre') || ''
-                    // 尝试从 fetchGenres 中寻找 ID (如果传入的是名称)
                     let categoryId = genreNameOrId
                     if (isNaN(parseInt(genreNameOrId))) {
                         const genres = await fetchGenres()
@@ -1823,21 +2000,19 @@ class SubsonicHandler {
                         if (target) categoryId = target.id
                     }
                     if (categoryId) {
-                        albums = await fetchPlaylistsByGenre(categoryId, size)
+                        recommendPool = await fetchPlaylistsByGenre(categoryId, offset + size)
                     }
                 } else {
-                    const recommendations = await fetchRecommendedAlbums(type, size)
-                    if (recommendations.length > 0) {
-                        albums = recommendations
-                    }
+                    recommendPool = await fetchRecommendedAlbums(type, offset + size)
                 }
             } catch (e) {
                 console.error(`[Subsonic] Fetch recommended albums (${type}) failed:`, e)
             }
         }
 
-        // 如果未命中推荐逻辑，或推荐获取为空，则回退到本地收藏库
-        if (albums.length === 0) {
+        if (recommendPool.length) {
+            albums = recommendPool.slice(offset, offset + size).map(album => this.stripInternalAlbumMetadata(album))
+        } else {
             const libAlbums = await this.getLibraryData(username, 'albums')
             const localAlbumGroups = this.buildLocalAlbumGroups(
                 await this.collectLocalLibrarySongs(username),
@@ -1870,14 +2045,13 @@ class SubsonicHandler {
     }
 
 
-    private async handleGetArtists(res: http.ServerResponse, username: string, format: string) {
-        // [修改] 歌手列表首选来自收藏的歌手库
+    private async buildArtistEntries(username: string): Promise<any[]> {
         const artistsById = new Map<string, any>()
         const libArtists = await this.getLibraryData(username, 'artists')
         for (const artist of libArtists) {
             const id = `art_${artist.source || 'wy'}_${artist.id}`
             artistsById.set(id, {
-                id: id,
+                id,
                 name: artist.name,
                 albumCount: 0,
                 coverArt: id,
@@ -1907,19 +2081,23 @@ class SubsonicHandler {
             const artist = artistsById.get(artistId)
             if (artist) artist.albumCount = albumIds.size
         }
-        const artists = Array.from(artistsById.values())
+        return Array.from(artistsById.values())
+    }
 
-        // 按首字母分组
+    private async handleGetArtists(res: http.ServerResponse, username: string, format: string) {
+        // [修改] 歌手列表首选来自收藏的歌手库
+        const artists = await this.buildArtistEntries(username)
+
+        // 按拼音首字母分组；中文歌手不再全部落到 #
         const indexMap = new Map<string, any[]>()
-        for (const a of artists) {
-            const firstChar = a.name[0]?.toUpperCase() || '#'
-            const key = /[A-Z]/.test(firstChar) ? firstChar : '#'
+        for (const artist of artists) {
+            const key = getArtistIndexKey(artist.name)
             if (!indexMap.has(key)) indexMap.set(key, [])
-            indexMap.get(key)!.push(a)
+            indexMap.get(key)!.push(artist)
         }
 
         const indexArr = Array.from(indexMap.entries())
-            .sort((a, b) => a[0].localeCompare(b[0]))
+            .sort((a, b) => ((a[0] === '#' ? 1 : 0) - (b[0] === '#' ? 1 : 0)) || a[0].localeCompare(b[0]))
             .map(([name, artistList]) => ({
                 name,
                 artist: artistList,
@@ -2179,19 +2357,414 @@ class SubsonicHandler {
         }, format)
     }
 
-    private async handleGetInternetRadioStations(res: http.ServerResponse, format: string) {
-        // const radios = await fetchRadios()
-        const radios: any[] = []
+    private async handleGetInternetRadioStations(res: http.ServerResponse, username: string, format: string) {
+        const stations = listRadioStations(username)
         if (format === 'json') {
-            return this.sendResponse(res, { internetRadioStations: { internetRadioStation: radios } }, format)
+            return this.sendResponse(res, { internetRadioStations: { internetRadioStation: stations } }, format)
         }
         return this.sendResponse(res, {
             internetRadioStations: {
                 children: {
-                    internetRadioStation: radios.map(r => ({ attrs: r }))
-                }
-            }
+                    internetRadioStation: stations.map(station => ({ attrs: station })),
+                },
+            },
         }, format)
+    }
+
+    private async handleCreateInternetRadioStation(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
+        const name = (params.get('name') || '').trim()
+        const streamUrl = (params.get('streamUrl') || '').trim()
+        const homepageUrl = (params.get('homepageUrl') || '').trim()
+        if (!name || !streamUrl) {
+            return this.sendError(res, 10, 'Required parameter is missing: name, streamUrl', format)
+        }
+        if (name.length > 200 || !this.isHttpUrl(streamUrl) || (homepageUrl && !this.isHttpUrl(homepageUrl))) {
+            return this.sendError(res, 10, 'Invalid radio station name or URL', format)
+        }
+        addRadioStation(username, name, streamUrl, homepageUrl || undefined)
+        return this.sendResponse(res, {}, format)
+    }
+
+    private async handleUpdateInternetRadioStation(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
+        const id = (params.get('id') || '').trim()
+        if (!id) return this.sendError(res, 10, 'Required parameter is missing: id', format)
+        const name = params.has('name') ? (params.get('name') || '').trim() : undefined
+        const streamUrl = params.has('streamUrl') ? (params.get('streamUrl') || '').trim() : undefined
+        const homepageUrl = params.has('homepageUrl') ? (params.get('homepageUrl') || '').trim() : undefined
+        if (name !== undefined && (!name || name.length > 200)) {
+            return this.sendError(res, 10, 'Invalid radio station name', format)
+        }
+        if ((streamUrl !== undefined && !this.isHttpUrl(streamUrl)) || (homepageUrl !== undefined && homepageUrl && !this.isHttpUrl(homepageUrl))) {
+            return this.sendError(res, 10, 'Invalid radio station URL', format)
+        }
+        const station = updateRadioStation(username, id, name, streamUrl, homepageUrl)
+        if (!station) return this.sendError(res, 70, 'Internet radio station not found', format)
+        return this.sendResponse(res, {}, format)
+    }
+
+    private async handleDeleteInternetRadioStations(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
+        const ids = this.collectIds(params)
+        if (!ids.length) return this.sendError(res, 10, 'Required parameter is missing: id', format)
+        for (const id of ids) removeRadioStation(username, id)
+        return this.sendResponse(res, {}, format)
+    }
+
+    private isHttpUrl(value: string): boolean {
+        try {
+            const url = new URL(value)
+            return url.protocol === 'http:' || url.protocol === 'https:'
+        } catch {
+            return false
+        }
+    }
+
+    private collectIds(params: URLSearchParams): string[] {
+        return params.getAll('id')
+            .flatMap(value => String(value).split(','))
+            .map(value => value.trim())
+            .filter(Boolean)
+    }
+
+    private normalizeEntryId(value: string): string {
+        return String(value || '').trim().replace(/^(al-|ar-|tr-|sg-|mg-)/, '')
+    }
+
+    private normalizeClientField(value: string | null, maxLength: number): string {
+        return String(value || '').trim().slice(0, maxLength)
+    }
+
+    /** 解析歌曲 ID 并返回 JSON 平铺对象或 XML attrs 结构。 */
+    private async songEntryById(username: string, rawId: string, format: string): Promise<any | null> {
+        const id = this.normalizeEntryId(rawId)
+        if (!id) return null
+        const found = await this.findMusicById(username, id)
+        if (!found) return null
+        if (format === 'json') {
+            return this.musicToSongFlat(found.music, found.listId)
+        }
+        return this.musicToSongXml(found.music, found.listId)
+    }
+
+    /**
+     * Web 播放器「记录」页使用：按 Subsonic 状态里的歌曲 ID 解析出可直接播放的歌曲对象。
+     * 找不到时返回 id 占位并标记 available=false，避免整条记录消失。
+     */
+    async resolveUserSongsForUi(username: string, ids: string[]): Promise<any[]> {
+        const result: any[] = []
+        for (const rawId of ids) {
+            const id = this.normalizeEntryId(rawId)
+            const found = id ? await this.findMusicById(username, id) : null
+            if (!found) {
+                result.push({
+                    id,
+                    stateId: rawId,
+                    name: id || '未知歌曲',
+                    singer: '',
+                    album: '',
+                    source: '',
+                    songmid: '',
+                    interval: '',
+                    img: '',
+                    available: false,
+                })
+                continue
+            }
+            const music: any = found.music
+            const meta = music.meta || {}
+            const source = String(music.source || '')
+            result.push({
+                id: music.id,
+                stateId: rawId,
+                name: music.name || id,
+                singer: music.singer || '',
+                album: meta.albumName || music.albumName || '',
+                source,
+                songmid: String(music.songmid || meta.songId || '').replace(new RegExp(`^${source}_`), ''),
+                interval: music.interval || '',
+                img: music.img || meta.picUrl || '',
+                available: !!source && source !== 'unknown',
+            })
+        }
+        return result
+    }
+
+    /**
+     * 播放历史上报。只记录 id + 时间；支持一个或多个 id、秒/毫秒时间戳和 submission。
+     */
+    private async handleScrobble(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
+        const ids = this.collectIds(params).map(id => this.normalizeEntryId(id)).filter(Boolean)
+        if (!ids.length) return this.sendError(res, 10, 'Required parameter is missing: id', format)
+
+        const rawTime = Number(params.get('time'))
+        const eventTime = Number.isFinite(rawTime) && rawTime > 0
+            ? (String(Math.floor(rawTime)).length >= 13 ? rawTime : rawTime * 1000)
+            : Date.now()
+        const completed = /^(true|1)$/i.test(params.get('submission') || '')
+        const clientName = this.normalizeClientField(params.get('c'), 80)
+        const clientVersion = this.normalizeClientField(params.get('v'), 40)
+
+        await withSubsonicLock(username, async () => {
+            appendScrobbles(username, ids.map(id => completed
+                ? { id, time: eventTime, completed: true, source: 'subsonic' as const, clientName, clientVersion }
+                : { id, time: eventTime, source: 'subsonic' as const, clientName, clientVersion }))
+        })
+        return this.sendResponse(res, {}, format)
+    }
+
+    /**
+     * OpenSubsonic playbackReport：记录实时播放位置；只有 stopped 且未 ignoreScrobble 时才写播放历史。
+     */
+    private async handleReportPlayback(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
+        const mediaId = this.normalizeEntryId(params.get('mediaId') || '')
+        if (!mediaId) return this.sendError(res, 10, 'Required parameter is missing: mediaId', format)
+        const state = (params.get('state') || '').trim()
+        if (!state) return this.sendError(res, 10, 'Required parameter is missing: state', format)
+        const mediaType = (params.get('mediaType') || 'song').trim() || 'song'
+        const positionMs = Math.max(0, Math.floor(Number(params.get('positionMs') || 0)) || 0)
+        const playbackRate = Number(params.get('playbackRate') || 1) || 1
+        const ignoreScrobble = params.get('ignoreScrobble') === 'true'
+
+        this.playbackReportState.set(username, {
+            id: mediaId,
+            positionMs,
+            state,
+            playbackRate,
+            updatedAt: Date.now(),
+        })
+
+        if (!ignoreScrobble && state === 'stopped' && mediaType === 'song') {
+            await withSubsonicLock(username, async () => {
+                appendScrobbles(username, [{
+                    id: mediaId,
+                    time: Date.now(),
+                    source: 'subsonic',
+                    clientName: this.normalizeClientField(params.get('c'), 80),
+                    clientVersion: this.normalizeClientField(params.get('v'), 40),
+                }])
+            })
+        }
+        return this.sendResponse(res, {}, format)
+    }
+
+    /** 最近 15 分钟的播放状态（scrobble + playbackReport）。 */
+    private async handleGetNowPlaying(res: http.ServerResponse, username: string, format: string) {
+        const since = Date.now() - 15 * 60 * 1000
+        const latest = new Map<string, number>()
+        for (const entry of readScrobbles(username)) {
+            if (entry.time >= since) latest.set(entry.id, Math.max(latest.get(entry.id) || 0, entry.time))
+        }
+        const reported = this.playbackReportState.get(username)
+        const reportedActive = !!reported && Date.now() - reported.updatedAt < 15 * 60 * 1000 && reported.state !== 'stopped'
+        if (reportedActive && reported) latest.set(reported.id, reported.updatedAt)
+
+        const entries = Array.from(latest.entries())
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 20)
+        const songs: any[] = []
+        for (const [id, time] of entries) {
+            const entry = await this.songEntryById(username, id, format)
+            if (!entry) continue
+            const extra = {
+                userName: username,
+                minutesAgo: Math.max(0, Math.round((Date.now() - time) / 60000)),
+                playerId: 0,
+                playerName: 'yinyun',
+                ...(reportedActive && reported?.id === id ? { positionMs: reported.positionMs } : {}),
+            }
+            songs.push(format === 'json' ? { ...entry, ...extra } : { attrs: { ...entry.attrs, ...extra } })
+        }
+
+        if (format === 'json') {
+            return this.sendResponse(res, { nowPlaying: { entry: songs } }, format)
+        }
+        return this.sendResponse(res, { nowPlaying: { children: { entry: songs } } }, format)
+    }
+
+    private async handleGetBookmarks(res: http.ServerResponse, username: string, format: string) {
+        const bookmarks = readBookmarks(username)
+        if (format === 'json') {
+            const out: any[] = []
+            for (const bookmark of bookmarks) {
+                const entry = await this.songEntryById(username, bookmark.id, format)
+                if (!entry) continue
+                out.push({
+                    entry,
+                    position: bookmark.position,
+                    username,
+                    comment: bookmark.comment,
+                    created: new Date(bookmark.created).toISOString(),
+                })
+            }
+            return this.sendResponse(res, { bookmarks: { bookmark: out } }, format)
+        }
+        const out: any[] = []
+        for (const bookmark of bookmarks) {
+            const entry = await this.songEntryById(username, bookmark.id, format)
+            if (!entry) continue
+            out.push({
+                attrs: {
+                    position: bookmark.position,
+                    username,
+                    comment: bookmark.comment,
+                    created: new Date(bookmark.created).toISOString(),
+                },
+                children: { entry: { attrs: entry.attrs } },
+            })
+        }
+        return this.sendResponse(res, { bookmarks: { children: { bookmark: out } } }, format)
+    }
+
+    private async handleCreateBookmark(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
+        const id = this.normalizeEntryId(params.get('id') || '')
+        if (!id) return this.sendError(res, 10, 'Required parameter is missing: id', format)
+        if (!params.has('position')) return this.sendError(res, 10, 'Required parameter is missing: position', format)
+        const position = Math.max(0, Math.floor(Number(params.get('position')) || 0))
+        const comment = params.get('comment') || ''
+        await withSubsonicLock(username, async () => {
+            const list = readBookmarks(username).filter(bookmark => bookmark.id !== id)
+            list.push({ id, position, comment, created: Date.now() })
+            writeBookmarks(username, list)
+        })
+        return this.sendResponse(res, {}, format)
+    }
+
+    private async handleDeleteBookmark(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
+        const id = this.normalizeEntryId(params.get('id') || '')
+        if (!id) return this.sendError(res, 10, 'Required parameter is missing: id', format)
+        await withSubsonicLock(username, async () => {
+            writeBookmarks(username, readBookmarks(username).filter(bookmark => bookmark.id !== id))
+        })
+        return this.sendResponse(res, {}, format)
+    }
+
+    private async handleSavePlayQueue(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
+        const ids = this.collectIds(params)
+        const current = params.get('current') || (ids.length ? ids[ids.length - 1] : '')
+        const position = Math.max(0, Math.floor(Number(params.get('position') || 0)) || 0)
+        await withSubsonicLock(username, async () => {
+            writePlayQueue(username, {
+                ids,
+                current,
+                currentIndex: Math.max(0, ids.indexOf(current)),
+                position,
+                changed: Date.now(),
+                changedBy: params.get('c') || '',
+            })
+        })
+        return this.sendResponse(res, {}, format)
+    }
+
+    private async handleGetPlayQueue(res: http.ServerResponse, username: string, format: string) {
+        const state = readPlayQueue(username)
+        const ids = state?.ids || []
+        const entries: any[] = []
+        for (const id of ids) {
+            const entry = await this.songEntryById(username, id, format)
+            if (entry) entries.push(entry)
+        }
+        const currentIndex = state?.current ? Math.max(0, ids.indexOf(state.current)) : (state?.currentIndex ?? 0)
+        const attrs = {
+            // getPlayQueue 的 current 是当前歌曲 ID；按索引播放队列才使用 currentIndex。
+            current: state?.current || ids[currentIndex] || '',
+            position: state?.position || 0,
+            username,
+            changed: new Date(state?.changed || 0).toISOString(),
+            changedBy: state?.changedBy || '',
+        }
+        if (format === 'json') {
+            return this.sendResponse(res, { playQueue: { entry: entries, ...attrs } }, format)
+        }
+        return this.sendResponse(res, {
+            playQueue: {
+                attrs,
+                children: { entry: entries },
+            },
+        }, format)
+    }
+
+    private async handleSavePlayQueueByIndex(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
+        const ids = this.collectIds(params)
+        const changedBy = params.get('c') || ''
+        if (!ids.length) {
+            if (params.has('currentIndex')) {
+                return this.sendError(res, 10, 'currentIndex must not be set when clearing the play queue', format)
+            }
+            await withSubsonicLock(username, async () => {
+                writePlayQueue(username, { ids: [], current: '', position: 0, changed: Date.now(), changedBy })
+            })
+            return this.sendResponse(res, {}, format)
+        }
+        const currentIndex = Number(params.get('currentIndex'))
+        if (!Number.isInteger(currentIndex) || currentIndex < 0 || currentIndex > ids.length - 1) {
+            return this.sendError(res, 10, 'Required parameter is missing or invalid: currentIndex', format)
+        }
+        const position = Math.max(0, Math.floor(Number(params.get('position') || 0)) || 0)
+        await withSubsonicLock(username, async () => {
+            writePlayQueue(username, {
+                ids,
+                current: ids[currentIndex],
+                currentIndex,
+                position,
+                changed: Date.now(),
+                changedBy,
+            })
+        })
+        return this.sendResponse(res, {}, format)
+    }
+
+    private async handleGetPlayQueueByIndex(res: http.ServerResponse, username: string, format: string) {
+        const state = readPlayQueue(username)
+        const ids = state?.ids || []
+        const entries: any[] = []
+        for (const id of ids) {
+            const entry = await this.songEntryById(username, id, format)
+            if (entry) entries.push(entry)
+        }
+        const currentIndex = state?.currentIndex ?? (state?.current ? Math.max(0, ids.indexOf(state.current)) : 0)
+        const attrs = {
+            currentIndex,
+            position: state?.position || 0,
+            username,
+            changed: new Date(state?.changed || 0).toISOString(),
+            changedBy: state?.changedBy || '',
+        }
+        if (format === 'json') {
+            return this.sendResponse(res, { playQueueByIndex: { entry: entries, ...attrs } }, format)
+        }
+        return this.sendResponse(res, {
+            playQueueByIndex: {
+                attrs,
+                children: { entry: entries },
+            },
+        }, format)
+    }
+
+    private async handleGetAlbumInfo(res: http.ServerResponse, username: string, params: URLSearchParams, format: string) {
+        const id = params.get('id')
+        if (!id) return this.sendError(res, 10, 'Required parameter is missing: id', format)
+        const info: any = {
+            notes: '',
+            musicBrainzId: '',
+            lastFmUrl: '',
+            smallImageUrl: '',
+            mediumImageUrl: '',
+            largeImageUrl: '',
+        }
+        let name = ''
+        try {
+            const localGroup = this.buildLocalAlbumGroups(await this.collectLocalLibrarySongs(username)).get(id)
+            if (localGroup) name = localGroup.album.name || ''
+            if (!name) {
+                const libAlbums = await this.getLibraryData(username, 'albums')
+                const album = libAlbums.find((item: any) => `alb_${item.source || 'wy'}_${item.id}` === id || String(item.id) === id)
+                if (album) name = album.name || ''
+            }
+        } catch {
+            // 专辑信息是可选接口，失败时返回空信息而不是让客户端报错
+        }
+        if (name) info.notes = name
+        if (format === 'json') return this.sendResponse(res, { albumInfo: info }, format)
+        return this.sendResponse(res, { albumInfo: { attrs: info } }, format)
     }
 
     private async fetchOnlineSearchSongs(cleanQuery: string, sources: string[], limit: number = 30): Promise<{ music: LX.Music.MusicInfo, listId: string }[]> {
@@ -2209,20 +2782,26 @@ class SubsonicHandler {
 
                 const allItems: any[] = []
                 const existingIds = new Set<string>()
+                const queryVariants = buildQueryVariants(cleanQuery)
 
-                for (let page = 1; page <= pagesToFetch; page++) {
-                    const searchRes = await musicSdk[source].musicSearch.search(cleanQuery, page, pageSize)
-                    const list = Array.isArray(searchRes?.list) ? searchRes.list : []
-                    if (list.length === 0) break
+                searchVariants: for (const query of queryVariants) {
+                    for (let page = 1; page <= pagesToFetch; page++) {
+                        const searchRes = await withTimeout(
+                            Promise.resolve(musicSdk[source].musicSearch.search(query, page, pageSize)),
+                            8000,
+                        )
+                        const list = Array.isArray(searchRes?.list) ? searchRes.list : []
+                        if (list.length === 0) break
 
-                    for (const item of list) {
-                        const songmid = String(item.songmid || item.id || '')
-                        if (!songmid || existingIds.has(songmid)) continue
-                        existingIds.add(songmid)
-                        allItems.push(item)
+                        for (const item of list) {
+                            const songmid = String(item.songmid || item.id || '')
+                            if (!songmid || existingIds.has(songmid)) continue
+                            existingIds.add(songmid)
+                            allItems.push(item)
+                        }
+
+                        if (allItems.length >= targetLimit) break searchVariants
                     }
-
-                    if (allItems.length >= targetLimit) break
                 }
 
                 for (const item of allItems.slice(0, targetLimit)) {
@@ -2260,6 +2839,95 @@ class SubsonicHandler {
             return sourceResults
         }))
         return resultGroups.flat()
+    }
+
+    private async fetchOnlineSearchArtists(query: string, sources: string[], limit: number): Promise<any[]> {
+        if (!query) return []
+        const max = Math.max(1, Math.min(limit || 20, 50))
+        const queryVariants = buildQueryVariants(query)
+        const groups = await Promise.all(sources.map(async source => {
+            const sdk = musicSdk[source]
+            if (!sdk?.extendSearch?.searchSinger) return []
+            const rows: any[] = []
+            const seen = new Set<string>()
+            try {
+                for (const keyword of queryVariants) {
+                    const data = await withTimeout(Promise.resolve(sdk.extendSearch.searchSinger(keyword, 1, max)), 8000)
+                    for (const item of (data?.list || [])) {
+                        const mid = String(item.mid || item.id || '')
+                        if (!mid) continue
+                        const id = `art_${source}_${mid}`
+                        if (seen.has(id)) continue
+                        seen.add(id)
+                        const name = item.name || ''
+                        if (!name) continue
+                        rows.push({
+                            id,
+                            name,
+                            title: name,
+                            albumCount: item.albumSize ?? 0,
+                            coverArt: id,
+                            artistImageUrl: item.picUrl || '',
+                            isDir: true,
+                        })
+                    }
+                    if (rows.length >= max) break
+                }
+            } catch {
+                // 单源失败不影响其他源
+            }
+            return rows
+        }))
+        return groups.flat().slice(0, max)
+    }
+
+    private async fetchOnlineSearchAlbums(query: string, sources: string[], limit: number): Promise<any[]> {
+        if (!query) return []
+        const max = Math.max(1, Math.min(limit || 20, 50))
+        const queryVariants = buildQueryVariants(query)
+        const groups = await Promise.all(sources.map(async source => {
+            const sdk = musicSdk[source]
+            if (!sdk?.extendSearch?.searchAlbum) return []
+            const rows: any[] = []
+            const seen = new Set<string>()
+            try {
+                for (const keyword of queryVariants) {
+                    const data = await withTimeout(Promise.resolve(sdk.extendSearch.searchAlbum(keyword, 1, max)), 8000)
+                    for (const item of (data?.list || [])) {
+                        const mid = String(item.mid || item.id || '')
+                        if (!mid) continue
+                        const id = `alb_${source}_${mid}`
+                        if (seen.has(id)) continue
+                        seen.add(id)
+                        const name = item.name || ''
+                        if (!name) continue
+                        const artistName = item.artistName || ''
+                        const artistId = item.artistId
+                            ? `art_${source}_${item.artistId}`
+                            : (artistName ? `artist_${artistName}` : id)
+                        rows.push({
+                            id,
+                            name,
+                            title: name,
+                            album: name,
+                            artist: artistName,
+                            artistId,
+                            isDir: true,
+                            coverArt: item.picUrl || id,
+                            songCount: item.size || 0,
+                            duration: 0,
+                            created: new Date().toISOString(),
+                            playCount: 0,
+                        })
+                    }
+                    if (rows.length >= max) break
+                }
+            } catch {
+                // 单源失败不影响其他源
+            }
+            return rows
+        }))
+        return groups.flat().slice(0, max)
     }
 
     private async handleSearch(res: http.ServerResponse, username: string, params: URLSearchParams, format: string, method: string = 'search3') {
@@ -2311,9 +2979,18 @@ class SubsonicHandler {
         const userSpace = getUserSpace(username)
         const listData = await userSpace.listManage.getListData()
         const starredSongIds = new Set(listData.loveList.map(music => music.id))
+        const localStarredSongs = readLocalStarred(username)
         const isStarred = (music: LX.Music.MusicInfo) => (
-            starredSongIds.has(music.id) || starredSongIds.has((music as any)._platformId)
+            starredSongIds.has(music.id) ||
+            starredSongIds.has((music as any)._platformId) ||
+            !!localStarredSongs[music.id]
         )
+        const toFlatSong = (music: LX.Music.MusicInfo, listId: string) => {
+            return this.musicToSongFlat(music, listId, undefined, isStarred(music))
+        }
+        const toXmlSong = (music: LX.Music.MusicInfo, listId: string) => {
+            return this.musicToSongXml(music, listId, undefined, isStarred(music))
+        }
 
         // Musiver builds its media library from search3. Keep that library
         // aligned with the physical files shown by the server's local-music
@@ -2416,6 +3093,33 @@ class SubsonicHandler {
             matchedSongs = sortSubsonicSongResults(matchedSongs, cleanQuery, targetOnlineSources)
         }
 
+        // Subsonic 搜索页的「艺人 / 专辑」两栏通常只查本地库；未收藏时为空。
+        // 在本地区结果不足时补齐在线艺人/专辑，保留本地结果，避免破坏本地库浏览。
+        if (cleanQuery && searchMode !== 'local_only') {
+            const targetArtistEnd = artistOffset + Math.max(0, artistCount)
+            const targetAlbumEnd = albumOffset + Math.max(0, albumCount)
+            const needArtists = artistCount > 0 && matchedArtists.length < targetArtistEnd
+            const needAlbums = albumCount > 0 && matchedAlbums.length < targetAlbumEnd
+            if (needArtists || needAlbums) {
+                const [onlineArtists, onlineAlbums] = await Promise.all([
+                    needArtists
+                        ? this.fetchOnlineSearchArtists(cleanQuery, targetOnlineSources, targetArtistEnd)
+                        : Promise.resolve([]),
+                    needAlbums
+                        ? this.fetchOnlineSearchAlbums(cleanQuery, targetOnlineSources, targetAlbumEnd)
+                        : Promise.resolve([]),
+                ])
+                if (onlineArtists.length) {
+                    const existing = new Set(matchedArtists.map(item => String(item.id)))
+                    matchedArtists = matchedArtists.concat(onlineArtists.filter(item => !existing.has(String(item.id))))
+                }
+                if (onlineAlbums.length) {
+                    const existing = new Set(matchedAlbums.map(item => String(item.id)))
+                    matchedAlbums = matchedAlbums.concat(onlineAlbums.filter(item => !existing.has(String(item.id))))
+                }
+            }
+        }
+
         const pagedArtists = artistCount > 0 ? matchedArtists.slice(artistOffset, artistOffset + artistCount) : []
         const pagedAlbums = albumCount > 0 ? matchedAlbums.slice(albumOffset, albumOffset + albumCount) : []
         const pagedSongs = songCount > 0 ? matchedSongs.slice(songOffset, songOffset + songCount) : []
@@ -2427,7 +3131,7 @@ class SubsonicHandler {
                 [wrapKey]: {
                     artist: pagedArtists,
                     album: pagedAlbums,
-                    song: pagedSongs.map(({ music, listId }) => this.musicToSongFlat(music, listId, undefined, isStarred(music))),
+                    song: pagedSongs.map(({ music, listId }) => toFlatSong(music, listId)),
                 },
             }, format)
         }
@@ -2436,7 +3140,7 @@ class SubsonicHandler {
                 children: {
                     artist: pagedArtists.map(a => ({ attrs: a })),
                     album: pagedAlbums.map(a => ({ attrs: a })),
-                    song: pagedSongs.map(({ music, listId }) => this.musicToSongXml(music, listId, undefined, isStarred(music))),
+                    song: pagedSongs.map(({ music, listId }) => toXmlSong(music, listId)),
                 },
             },
         }, format)
@@ -2450,6 +3154,15 @@ class SubsonicHandler {
             listData.loveList,
             await this.getLocalMusicItems(username),
         )
+        const starredIds = new Set(starredSongs.map(music => music.id))
+        const localStarred = readLocalStarred(username)
+        for (const item of await this.getLocalMusicItems(username)) {
+            const music = this.cacheItemToMusic(item)
+            if (localStarred[music.id] && !starredIds.has(music.id)) {
+                starredSongs.push(music)
+                starredIds.add(music.id)
+            }
+        }
 
         // [新增] 包含收藏的歌手和专辑
         const libArtists = await this.getLibraryData(username, 'artists')
@@ -3316,10 +4029,9 @@ class SubsonicHandler {
     private handleGetOpenSubsonicExtensions(res: http.ServerResponse, format: string) {
         const extensions = [
             { name: 'formPost', versions: [1] },
-            { name: 'coverArtScaling', versions: [1] },
-            { name: 'thumbnails', versions: [1] },
-            { name: 'lyrics', versions: [1] },
             { name: 'songLyrics', versions: [1] },
+            { name: 'playbackReport', versions: [1] },
+            { name: 'indexBasedQueue', versions: [1] },
         ]
         const data = { openSubsonicExtensions: format === 'json' ? extensions : { children: { extension: extensions.map(e => ({ attrs: e })) } } }
         return this.sendResponse(res, data, format)
@@ -3352,6 +4064,18 @@ class SubsonicHandler {
         if (found) {
             params.set('id', found.id)
             return this.handleGetLyricsBySongId(res, username, params, format, true)
+        }
+
+        const fallback = await this.tryPublicLyricFallback({ name: title, singer: artist }, params)
+        if (fallback?.lyric) {
+            return this.sendLyricsResponse(
+                res,
+                format,
+                true,
+                { name: title, singer: artist, source: '', songmid: '' } as any,
+                fallback.lyric,
+                fallback.tlyric || '',
+            )
         }
 
         const lyricsData = {
@@ -3431,6 +4155,32 @@ class SubsonicHandler {
         return outLines.join('\n')
     }
 
+    /**
+     * 平台歌词/本地 .lrc 都没有结果时，按歌名+歌手从公开词库兜底。
+     * 只使用原版歌词，不做简繁转换。
+     */
+    private async tryPublicLyricFallback(musicMeta: any, params: URLSearchParams): Promise<any | null> {
+        if (global.lx.config['subsonic.publicLyricFallback'] === false) return null
+        const name = String(musicMeta?.name || params.get('title') || params.get('name') || '').trim()
+        if (!name) return null
+        const singer = String(musicMeta?.singer || params.get('artist') || params.get('singer') || '').trim()
+        const albumName = String(musicMeta?.meta?.albumName || musicMeta?.albumName || params.get('album') || '').trim()
+        const interval = String(musicMeta?.interval || params.get('interval') || '').trim()
+        try {
+            return await fetchExtendedLyric({
+                source: musicMeta?.source,
+                songmid: musicMeta?.songmid,
+                id: musicMeta?.id,
+                name,
+                singer,
+                albumName,
+                interval,
+            })
+        } catch {
+            return null
+        }
+    }
+
     private async handleGetLyricsBySongId(
         res: http.ServerResponse,
         username: string,
@@ -3479,6 +4229,10 @@ class SubsonicHandler {
             }
 
             if (!source || !musicSdk[source]) {
+                const fallback = await this.tryPublicLyricFallback(musicMeta, params)
+                if (fallback?.lyric) {
+                    return this.sendLyricsResponse(res, format, legacyResponse, musicMeta, fallback.lyric, fallback.tlyric || '')
+                }
                 return this.sendError(res, 70, 'Song or source not supported: ' + id, format)
             }
 
@@ -3508,11 +4262,24 @@ class SubsonicHandler {
                 lrcUrl: (musicMeta as any).lrcUrl || (musicMeta as any).meta?.lrcUrl || '',
             }
 
-            const requestObj = musicSdk[source].getLyric(songInfo)
-            const lyricInfo = await requestObj.promise
+            let rawLrc = ''
+            let transLrc = ''
+            try {
+                const requestObj = musicSdk[source].getLyric(songInfo)
+                const lyricInfo = await requestObj.promise
+                rawLrc = lyricInfo?.lyric || ''
+                transLrc = lyricInfo?.tlyric || ''
+            } catch (error: any) {
+                console.error(`[Subsonic] Platform lyric fetch error (${source}):`, error?.message || error)
+            }
 
-            const rawLrc = lyricInfo.lyric || ''
-            const transLrc = lyricInfo.tlyric || ''
+            if (!rawLrc) {
+                const fallback = await this.tryPublicLyricFallback(musicMeta, params)
+                if (fallback?.lyric) {
+                    rawLrc = fallback.lyric
+                    transLrc = fallback.tlyric || ''
+                }
+            }
             return this.sendLyricsResponse(res, format, legacyResponse, musicMeta, rawLrc, transLrc)
 
         } catch (err: any) {

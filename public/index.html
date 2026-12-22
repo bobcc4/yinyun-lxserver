@@ -819,8 +819,8 @@
                                 <div class="config-divider"></div>
                                 <div class="config-toggle-row">
                                     <div class="config-toggle-info">
-                                        <span class="config-toggle-label">开启缓存空间限制</span>
-                                        <span class="config-toggle-desc">开启后，当缓存总量超出限制时将按时间顺序（LRU）自动清理最旧文件</span>
+                                        <span class="config-toggle-label">开启播放缓存空间限制</span>
+                                        <span class="config-toggle-desc">开启后，当播放缓存（仅 /cache）超出限制时将按时间顺序（LRU）自动清理最旧文件；已下载曲库和外部音乐库不参与</span>
                                     </div>
                                     <label class="toggle-switch">
                                         <input type="checkbox" name="user.enableCacheSizeLimit" />
@@ -828,9 +828,21 @@
                                     </label>
                                 </div>
                                 <div class="config-field">
-                                    <label class="config-label">空间限制大小 (MB)</label>
+                                    <label class="config-label">播放缓存空间限制大小 (MB)</label>
                                     <input type="number" name="user.cacheSizeLimit" class="form-input config-input"
                                         placeholder="默认 2000" min="10" />
+                                </div>
+                                <div class="config-field">
+                                    <label class="config-label">播放缓存保留天数</label>
+                                    <input type="number" name="cache.maxAgeDays" class="form-input config-input"
+                                        placeholder="默认 14，0 表示关闭" min="0" />
+                                    <small class="config-hint">只清理 /cache；0 表示关闭按天清理</small>
+                                </div>
+                                <div class="config-field">
+                                    <label class="config-label">未播放缓存优先清理天数</label>
+                                    <input type="number" name="cache.unplayedMaxAgeDays" class="form-input config-input"
+                                        placeholder="默认 7，0 表示关闭" min="0" />
+                                    <small class="config-hint">没有 Subsonic 播放记录时只按普通保留天数清理</small>
                                 </div>
                                 <div class="config-divider"></div>
                                 <div class="config-toggle-row">
@@ -921,6 +933,16 @@
                                     </div>
                                     <label class="toggle-switch">
                                         <input type="checkbox" name="subsonic.lyricTranslation" />
+                                        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                                    </label>
+                                </div>
+                                <div class="config-toggle-row">
+                                    <div class="config-toggle-info">
+                                        <span class="config-toggle-label">开启公开词库歌词兜底</span>
+                                        <span class="config-toggle-desc">Subsonic 歌词未命中时，尝试 LyricsPlus / LRCLIB 等公开词库；保持原版歌词，不做简繁转换</span>
+                                    </div>
+                                    <label class="toggle-switch">
+                                        <input type="checkbox" name="subsonic.publicLyricFallback" />
                                         <span class="toggle-track"><span class="toggle-thumb"></span></span>
                                     </label>
                                 </div>

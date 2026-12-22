@@ -112,6 +112,7 @@ const DEFAULT_SETTINGS = {
     serverCacheNamingPattern: 'simple', // 缓存命名规则: standard | simple
     enableRemaster: false, // 启用下载目录歌曲洗版
     enableLyricCache: true,
+    enablePublicLyricFallback: true, // 平台/本地歌词缺失时使用公开词库兜底
     enableSongUrlCache: true,
     enableLyricGlow: true, // 歌词荧光效果 (默认开启)
     enablePersistentToken: false, // 启用持久化 Token 验证
@@ -4847,10 +4848,238 @@ function savePlayHistory(song, quality) {
         });
         // 只保留最近 50 条
         localStorage.setItem('play_history', JSON.stringify(history.slice(0, 50)));
+
+        const authHeaders = getUserAuthHeaders();
+        if (authHeaders['x-user-token'] && song?.id) {
+            fetch('/api/player/user/playback/scrobble', {
+                method: 'POST',
+                headers: { ...authHeaders, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: song.id,
+                    time: Date.now(),
+                    clientVersion: window.CONFIG?.version || '',
+                })
+            }).catch(error => console.warn('[Playback] 服务端播放历史保存失败:', error));
+        }
     } catch (e) {
         console.error('[Player] 保存播放历史失败:', e);
     }
 }
+
+// ==================== 播放记录 ====================
+window.playbackHistorySongs = [];
+
+function playbackRecordAuthHeaders() {
+    try {
+        return getUserAuthHeaders();
+    } catch {
+        return {};
+    }
+}
+
+function formatPlaybackRecordTime(timestamp) {
+    const date = new Date(Number(timestamp) || 0);
+    if (Number.isNaN(date.getTime()) || !timestamp) return '';
+    return date.toLocaleString('zh-CN', {
+        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+    });
+}
+
+function getPlaybackClientMeta(info = {}) {
+    const source = info._playbackSource || info.source || '';
+    const rawName = info._playbackClientName
+        || info.clientName
+        || (Array.isArray(info.rawNames) ? info.rawNames.join(', ') : '')
+        || '';
+    const displayName = info._playbackDisplayName || info.clientDisplayName || info.displayName || info.name || '';
+    const version = info._playbackClientVersion || info.clientVersion || (Array.isArray(info.versions) ? info.versions.join(', ') : '');
+    const mapped = info._playbackMapped ?? info.clientMapped ?? info.mapped;
+    if (source === 'web') {
+        return { source: 'web', label: 'Web 播放器', rawName, version, mapped };
+    }
+    return {
+        source: source === 'subsonic' ? 'subsonic' : 'unknown',
+        label: displayName || rawName || '未识别客户端',
+        rawName,
+        version,
+        mapped,
+    };
+}
+
+function getPlaybackVersionLabel(source, version) {
+    const value = String(version || '').trim();
+    if (!value) return '';
+    return source === 'subsonic' ? `Subsonic 版本号 ${value}` : value;
+}
+
+function isGenericSubsonicClientName(name) {
+    return /^subsonic(?:\s*(?:客户端|client))?$/i.test(String(name || '').trim());
+}
+
+function playbackSourceBadge(info = {}) {
+    const meta = getPlaybackClientMeta(info);
+    const className = meta.source === 'web'
+        ? 'bg-sky-50 text-sky-600 border-sky-200 dark:bg-sky-950/30 dark:text-sky-300 dark:border-sky-900'
+        : meta.source === 'subsonic'
+            ? 'bg-emerald-50 text-emerald-600 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-900'
+            : 'bg-gray-100 text-gray-500 border-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700';
+    const icon = meta.source === 'web' ? 'fa-globe' : 'fa-music';
+    const titleParts = [];
+    if (meta.rawName && meta.rawName !== meta.label && !isGenericSubsonicClientName(meta.rawName)) {
+        titleParts.push(`原始名称：${meta.rawName}`);
+    }
+    const versionLabel = getPlaybackVersionLabel(meta.source, meta.version);
+    if (versionLabel) titleParts.push(versionLabel);
+    const title = titleParts.length ? ` title="${escapeHtmlText(titleParts.join(' · '))}"` : '';
+    return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[9px] leading-none font-medium ${className}"${title}><i class="fas ${icon}"></i>${escapeHtmlText(meta.label)}</span>`;
+}
+
+function playbackRecordSongRow(song, index, extra = '') {
+    const available = song?.available !== false && song?.source;
+    const title = escapeHtmlText(song?.name || '未知歌曲');
+    const singer = escapeHtmlText(song?.singer || '未知歌手');
+    const album = escapeHtmlText(song?.album || '');
+    const img = song?.img
+        ? `<img src="${escapeHtmlText(song.img)}" class="w-10 h-10 rounded-lg object-cover bg-black/5" loading="lazy" onerror="this.style.display='none'">`
+        : `<div class="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-500 flex items-center justify-center"><i class="fas fa-music"></i></div>`
+    return `<div class="flex items-center gap-3 p-2.5 rounded-xl border t-border-main t-bg-main/60 hover:t-bg-item-hover transition-colors">
+        ${img}
+        <div class="min-w-0 flex-1">
+            <div class="font-bold t-text-main truncate">${title}</div>
+            <div class="text-[11px] t-text-muted truncate mt-0.5">${singer}${album ? ` · ${album}` : ''}</div>
+            <div class="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] t-text-muted">
+                ${playbackSourceBadge(song)}
+                ${extra ? `<span>${escapeHtmlText(extra)}</span>` : ''}
+            </div>
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+            <button onclick="playPlaybackHistory(${index})" ${available ? '' : 'disabled'}
+                class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold ${available ? 'bg-emerald-500 hover:bg-emerald-600 text-white' : 't-bg-track t-text-muted cursor-not-allowed'} transition-colors">
+                <i class="fas fa-play mr-1"></i>播放
+            </button>
+        </div>
+    </div>`;
+}
+
+function renderPlaybackRecords(data) {
+    window.playbackHistorySongs = (data?.history || []).map(entry => ({
+        ...entry.song,
+        _playbackSource: entry.source,
+        _playbackClientName: entry.clientName,
+        _playbackDisplayName: entry.clientDisplayName,
+        _playbackMapped: entry.clientMapped,
+        _playbackClientVersion: entry.clientVersion,
+    }));
+    const historyEl = document.getElementById('playback-history-list');
+    if (historyEl) {
+        historyEl.innerHTML = window.playbackHistorySongs.length
+            ? (data.history || []).map((entry, index) => playbackRecordSongRow(
+                window.playbackHistorySongs[index],
+                index,
+                formatPlaybackRecordTime(entry.time),
+            )).join('')
+            : '<div class="py-6 text-center text-xs t-text-muted">暂无播放记录。在 Subsonic 客户端或 Web 播放器播放歌曲后会显示在这里。</div>';
+    }
+}
+
+function renderPlaybackStats(data) {
+    const summaryEl = document.getElementById('playback-stats-summary');
+    const clientsEl = document.getElementById('playback-stats-clients');
+    const details = data || {};
+    if (summaryEl) {
+        summaryEl.innerHTML = `<span>累计 <strong class="text-emerald-600">${Number(details.totalPlays) || 0}</strong> 次播放</span>
+            <span class="opacity-60">·</span>
+            <span><strong class="text-emerald-600">${Number(details.totalSongs) || 0}</strong> 首不同歌曲</span>`;
+    }
+    if (clientsEl) {
+        const clients = details.clients || [];
+        clientsEl.innerHTML = clients.length
+            ? clients.map(client => `<div class="flex items-center justify-between gap-3 py-1.5 border-b t-border-main/50 last:border-0">
+                <div class="min-w-0 flex items-center gap-2">
+                    ${playbackSourceBadge(client)}
+                    ${Array.isArray(client.versions) && client.versions.length ? `<span class="text-[9px] t-text-muted truncate">${escapeHtmlText(getPlaybackVersionLabel(client.source, client.versions.join(', ')))}</span>` : ''}
+                </div>
+                <div class="text-[11px] t-text-muted whitespace-nowrap">${Number(client.plays) || 0} 次 · ${Number(client.uniqueSongs) || 0} 首</div>
+            </div>`).join('')
+            : '<div class="py-4 text-center text-xs t-text-muted">暂无客户端统计</div>';
+    }
+}
+
+async function loadPlaybackStats() {
+    const card = document.getElementById('playback-stats-card');
+    const headers = playbackRecordAuthHeaders();
+    if (!headers['x-user-token']) {
+        if (card) card.classList.add('hidden');
+        return;
+    }
+    if (card) card.classList.remove('hidden');
+    try {
+        const res = await fetch('/api/player/user/playback/stats', { headers });
+        const payload = await res.json();
+        if (!res.ok || !payload.success) throw new Error(payload.message || `HTTP ${res.status}`);
+        renderPlaybackStats(payload.data || {});
+    } catch (error) {
+        const summaryEl = document.getElementById('playback-stats-summary');
+        if (summaryEl) summaryEl.textContent = '统计加载失败';
+        console.warn('[Playback] 加载听歌统计失败:', error);
+    }
+}
+
+async function loadPlaybackRecords() {
+    const unauth = document.getElementById('playback-records-unauth');
+    const historyCard = document.getElementById('playback-history-card');
+    const headers = playbackRecordAuthHeaders();
+    if (!headers['x-user-token']) {
+        if (unauth) unauth.classList.remove('hidden');
+        if (historyCard) historyCard.classList.add('hidden');
+        const statsCard = document.getElementById('playback-stats-card');
+        if (statsCard) statsCard.classList.add('hidden');
+        return;
+    }
+    if (unauth) unauth.classList.add('hidden');
+    if (historyCard) historyCard.classList.remove('hidden');
+    void loadPlaybackStats();
+    try {
+        const res = await fetch('/api/player/user/playback/summary?limit=50', { headers });
+        const payload = await res.json();
+        if (!res.ok || !payload.success) throw new Error(payload.message || `HTTP ${res.status}`);
+        renderPlaybackRecords(payload.data || {});
+    } catch (error) {
+        showError?.('加载播放记录失败：' + (error?.message || error));
+    }
+}
+
+async function clearPlaybackHistory() {
+    if (!confirm('确定清空服务端播放历史吗？此操作不会删除收藏或歌单。')) return;
+    const headers = playbackRecordAuthHeaders();
+    if (!headers['x-user-token']) {
+        showError?.('请先登录');
+        return;
+    }
+    try {
+        const res = await fetch('/api/player/user/playback/history', { method: 'DELETE', headers });
+        const payload = await res.json();
+        if (!res.ok || !payload.success) throw new Error(payload.message || `HTTP ${res.status}`);
+        showSuccess?.('播放历史已清空');
+        await loadPlaybackRecords();
+    } catch (error) {
+        showError?.('清空播放历史失败：' + (error?.message || error));
+    }
+}
+
+async function playPlaybackHistory(index) {
+    const song = window.playbackHistorySongs[index];
+    if (!song) return;
+    if (song.available === false || !song.source) {
+        showError?.('这首歌曲已不在当前库中，无法播放');
+        return;
+    }
+    await playSong(song);
+}
+
+window.loadPlaybackRecords = loadPlaybackRecords;
+window.clearPlaybackHistory = clearPlaybackHistory;
+
 
 // 添加到默认列表 (试听列表)
 async function addToDefaultList(song) {
@@ -6269,6 +6498,7 @@ const SETTINGS_UI_MAP = {
     saveAccountSettingsToFile: { id: 'setting-save-settings-to-file', type: 'checkbox' },
     enablePlaylistSharing: { id: 'setting-enable-playlist-sharing', type: 'checkbox' },
     enableLyricCache: { id: 'setting-enable-lyric-cache', type: 'checkbox' },
+    enablePublicLyricFallback: { id: 'setting-enable-public-lyric-fallback', type: 'checkbox' },
     enableSongUrlCache: { id: 'setting-enable-url-cache', type: 'checkbox' },
     enableServerCache: { id: 'setting-enable-server-cache', type: 'checkbox' },
     enableServerLyricCache: { id: 'setting-enable-server-lyric-cache', type: 'checkbox' },
@@ -6574,10 +6804,10 @@ async function updateServerCacheSize() {
                 const stats = data.data;
 
                 if (musicEl && stats.music) {
-                    musicEl.textContent = `音乐: ${formatSize(stats.music.totalSize)} (${stats.music.fileCount} 首)`;
+                    musicEl.textContent = `音乐库（不参与自动清理）: ${formatSize(stats.music.totalSize)} (${stats.music.fileCount} 首)`;
                 }
                 if (cacheEl && stats.cache) {
-                    cacheEl.textContent = `缓存: ${formatSize(stats.cache.totalSize)} (${stats.cache.fileCount} 首)`;
+                    cacheEl.textContent = `播放缓存（受容量/天数限制）: ${formatSize(stats.cache.totalSize)} (${stats.cache.fileCount} 首)`;
                 }
             } else {
                 throw new Error(data.message || '获取失败');
@@ -7229,7 +7459,8 @@ async function fetchLyric(song, quality = null) {
             albumId: song.albumId || '',
             lrcUrl: song.lrcUrl || '',
             mrcUrl: song.mrcUrl || '',
-            trcUrl: song.trcUrl || ''
+            trcUrl: song.trcUrl || '',
+            publicFallback: settings.enablePublicLyricFallback === false ? '0' : '1'
         });
 
         const url = `${API_BASE}/lyric?${params.toString()}`;

@@ -32,6 +32,11 @@ import {
 } from './playlistSharing'
 import { getDownloadQualityCandidates } from './downloadQuality'
 import { normalizeSongInfo } from './utils/songInfo'
+import { fetchExtendedLyric } from './discover/extendedLyrics'
+import { appendScrobbles, readScrobbles, writeScrobbles, withSubsonicLock } from './subsonic/store'
+import { buildPlaybackStats } from './subsonic/scrobbleStats'
+import { resolveClientDisplayName } from './subsonic/clientDisplayNames'
+import { logNetworkFailure } from './networkDiagnostics'
 import { parseLyrics, serializeLyrics, normalizeLyricOutputFormat } from '@/utils/lrcTool'
 import { registerPlaybackResolver, resolveOriginalPlatformFirst } from './playbackResolverRegistry'
 import { migrateLegacySubsonicSourcePriority, SUBSONIC_SOURCE_PRIORITY_VALUE } from './subsonicSearch'
@@ -743,6 +748,9 @@ const resolveServerSong = async (
         }
       } catch (err: any) {
         errors.push(`${source}/${quality}: ${err?.message || 'resolve failed'}`)
+        if (err?.cause || /fetch failed/i.test(String(err?.message || ''))) {
+          logNetworkFailure('PlaybackResolve', err, { source, quality })
+        }
       }
     }
     return null
@@ -2088,6 +2096,115 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
             res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ success: true }))
           } catch (e: any) { res.writeHead(400); res.end(e.message) }
         })
+        return
+      }
+
+      // [新增] Playback history for the Web player records page
+      if (pathname === '/api/player/user/playback/summary' && req.method === 'GET') {
+        const username = verifyUserAuth(req)
+        if (!username) {
+          res.writeHead(401, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, message: 'Unauthorized' }))
+          return
+        }
+        try {
+          const limit = Math.min(Math.max(parseInt(urlObj.searchParams.get('limit') || '50') || 50, 1), 100)
+          const { subsonicHandler } = require('./subsonic')
+          const recent = readScrobbles(username).slice(-limit).reverse()
+          const historySongs = await subsonicHandler.resolveUserSongsForUi(username, recent.map(entry => entry.id))
+          const history = recent.map((entry, index) => {
+            const display = resolveClientDisplayName(entry.source || 'unknown', entry.clientName)
+            return {
+              id: entry.id,
+              time: entry.time,
+              source: entry.source,
+              clientName: entry.clientName,
+              clientDisplayName: display.displayName,
+              clientMapped: display.mapped,
+              clientVersion: entry.clientVersion,
+              song: historySongs[index],
+            }
+          })
+          res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+          })
+          res.end(JSON.stringify({ success: true, data: { history } }))
+        } catch (e: any) {
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, message: e.message || 'Failed to load playback records' }))
+        }
+        return
+      }
+
+      if (pathname === '/api/player/user/playback/stats' && req.method === 'GET') {
+        const username = verifyUserAuth(req)
+        if (!username) {
+          res.writeHead(401, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, message: 'Unauthorized' }))
+          return
+        }
+        try {
+          const data = buildPlaybackStats(readScrobbles(username))
+          res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+          })
+          res.end(JSON.stringify({ success: true, data }))
+        } catch (e: any) {
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, message: e.message || 'Failed to load playback stats' }))
+        }
+        return
+      }
+
+      if (pathname === '/api/player/user/playback/scrobble' && req.method === 'POST') {
+        const username = verifyUserAuth(req)
+        if (!username) {
+          res.writeHead(401, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, message: 'Unauthorized' }))
+          return
+        }
+        void readBody(req).then(async body => {
+          try {
+            const parsed = JSON.parse(body)
+            const id = String(parsed.id || '').trim().replace(/^(al-|ar-|tr-|sg-|mg-)/, '')
+            if (!id) throw new Error('id is required')
+            const rawTime = Number(parsed.time)
+            const time = Number.isFinite(rawTime) && rawTime > 0
+              ? (String(Math.floor(rawTime)).length >= 13 ? rawTime : rawTime * 1000)
+              : Date.now()
+            await withSubsonicLock(username, async () => {
+              appendScrobbles(username, [{
+                id,
+                time,
+                source: 'web',
+                clientName: 'Web 播放器',
+                clientVersion: String(parsed.clientVersion || '').trim().slice(0, 40),
+              }])
+            })
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ success: true }))
+          } catch (e: any) {
+            res.writeHead(400, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ success: false, message: e.message || 'Invalid playback record' }))
+          }
+        })
+        return
+      }
+
+      if (pathname === '/api/player/user/playback/history' && req.method === 'DELETE') {
+        const username = verifyUserAuth(req)
+        if (!username) {
+          res.writeHead(401, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, message: 'Unauthorized' }))
+          return
+        }
+        await withSubsonicLock(username, async () => {
+          writeScrobbles(username, [])
+        })
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: true }))
         return
       }
 
@@ -3515,7 +3632,34 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
         }
 
         // Locally generated IDs are not valid provider song IDs.
+        const fetchPublicLyricFallback = async () => {
+          if (global.lx.config['subsonic.publicLyricFallback'] === false) return null
+          if (urlObj.searchParams.get('publicFallback') === '0') return null
+          const fallbackName = urlObj.searchParams.get('name') || ''
+          if (!fallbackName.trim()) return null
+          try {
+            return await fetchExtendedLyric({
+              source,
+              songmid,
+              name: fallbackName,
+              singer: urlObj.searchParams.get('singer') || '',
+              albumName: urlObj.searchParams.get('albumName') || urlObj.searchParams.get('album') || '',
+              interval: urlObj.searchParams.get('interval') || '',
+            })
+          } catch {
+            return null
+          }
+        }
+        const sendPublicLyricFallback = async (): Promise<boolean> => {
+          const payload = await fetchPublicLyricFallback()
+          if (!payload?.lyric) return false
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' })
+          res.end(JSON.stringify(payload))
+          return true
+        }
+
         if (/^(unknown|local)_/i.test(songmid) || source === 'unknown' || source === 'local') {
+          if (await sendPublicLyricFallback()) return
           res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' })
           res.end(JSON.stringify({ lyric: '', tlyric: '', rlyric: '', lxlyric: '' }))
           return
@@ -3547,6 +3691,7 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
 
           const requestObj = musicSdk[source].getLyric(songInfo)
           const lyricInfo = await requestObj.promise
+          if (!lyricInfo?.lyric && await sendPublicLyricFallback()) return
 
           res.writeHead(200, {
             'Content-Type': 'application/json',
@@ -3555,6 +3700,9 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
           res.end(JSON.stringify(lyricInfo))
         } catch (err: any) {
           console.error('[Lyric] Fetch error:', source, songmid, err.message || err)
+
+          // [Fallback] 平台歌词失败时，按歌名+歌手尝试公开词库
+          if (await sendPublicLyricFallback()) return
 
           // [Fallback] 网络请求失败时，再次尝试本地 .lrc 文件（防止 Step2 miss 但物理文件存在的情况）
           const fallbackResult = lyricUsername
@@ -4973,6 +5121,8 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
             'user.enableLoginCacheRestriction': global.lx.config['user.enableLoginCacheRestriction'],
             'user.enableCacheSizeLimit': global.lx.config['user.enableCacheSizeLimit'],
             'user.cacheSizeLimit': global.lx.config['user.cacheSizeLimit'],
+            'cache.maxAgeDays': global.lx.config['cache.maxAgeDays'] ?? 14,
+            'cache.unplayedMaxAgeDays': global.lx.config['cache.unplayedMaxAgeDays'] ?? 7,
             'frontend.password': global.lx.config['frontend.password'],
             'admin.path': global.lx.config['admin.path'] || DEFAULT_ADMIN_PATH,
             'server.publicUrl': global.lx.config['server.publicUrl'] || '',
@@ -5004,6 +5154,7 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
             'subsonic.onlineSearchMode': global.lx.config['subsonic.onlineSearchMode'] ?? 'fallback',
             'subsonic.onlineSearchSources': global.lx.config['subsonic.onlineSearchSources'] ?? SUBSONIC_SOURCE_PRIORITY_VALUE,
             'subsonic.lyricTranslation': global.lx.config['subsonic.lyricTranslation'] ?? true,
+            'subsonic.publicLyricFallback': global.lx.config['subsonic.publicLyricFallback'] ?? true,
             'singer.sourcePriority': (global.lx.config['singer.sourcePriority'] || ['tx', 'wy']).join(','),
             'artist.maxFetchPages': global.lx.config['artist.maxFetchPages'] ?? 20,
             'system.allowUnsafeVM': global.lx.config['system.allowUnsafeVM'] || false,
@@ -5028,6 +5179,14 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
               if (newConfig['user.enableLoginCacheRestriction'] !== undefined) global.lx.config['user.enableLoginCacheRestriction'] = newConfig['user.enableLoginCacheRestriction']
               if (newConfig['user.enableCacheSizeLimit'] !== undefined) global.lx.config['user.enableCacheSizeLimit'] = newConfig['user.enableCacheSizeLimit']
               if (newConfig['user.cacheSizeLimit'] !== undefined) global.lx.config['user.cacheSizeLimit'] = parseInt(newConfig['user.cacheSizeLimit']) || 2000
+              if (newConfig['cache.maxAgeDays'] !== undefined) {
+                const days = Number(newConfig['cache.maxAgeDays'])
+                global.lx.config['cache.maxAgeDays'] = Number.isFinite(days) && days >= 0 ? Math.floor(days) : 14
+              }
+              if (newConfig['cache.unplayedMaxAgeDays'] !== undefined) {
+                const days = Number(newConfig['cache.unplayedMaxAgeDays'])
+                global.lx.config['cache.unplayedMaxAgeDays'] = Number.isFinite(days) && days >= 0 ? Math.floor(days) : 7
+              }
               if (newConfig['system.allowUnsafeVM'] !== undefined) global.lx.config['system.allowUnsafeVM'] = newConfig['system.allowUnsafeVM']
 
               if (newConfig['admin.path'] !== undefined) {
@@ -5091,6 +5250,7 @@ const handleStartServer = async (port = 9527, ip = '127.0.0.1') => await new Pro
               if (newConfig['subsonic.onlineSearchMode'] !== undefined) global.lx.config['subsonic.onlineSearchMode'] = newConfig['subsonic.onlineSearchMode']
               if (newConfig['subsonic.onlineSearchSources'] !== undefined) global.lx.config['subsonic.onlineSearchSources'] = newConfig['subsonic.onlineSearchSources']
               if (newConfig['subsonic.lyricTranslation'] !== undefined) global.lx.config['subsonic.lyricTranslation'] = newConfig['subsonic.lyricTranslation']
+              if (newConfig['subsonic.publicLyricFallback'] !== undefined) global.lx.config['subsonic.publicLyricFallback'] = newConfig['subsonic.publicLyricFallback'] === true
               if (newConfig['singer.sourcePriority'] !== undefined) {
                 const priority = String(newConfig['singer.sourcePriority']).split(',').filter(s => s === 'tx' || s === 'wy') as Array<'tx' | 'wy'>
                 if (priority.length > 0) global.lx.config['singer.sourcePriority'] = priority

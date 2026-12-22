@@ -94,7 +94,7 @@ function updateAppearanceUI(activeMode) {
 }
 
 function switchSettingsTab(tabName) {
-    const panels = ['system', 'display', 'logic', 'logs'];
+    const panels = ['system', 'display', 'logic', 'records', 'logs'];
 
     // Deactivate all first
     panels.forEach(p => {
@@ -128,6 +128,10 @@ function switchSettingsTab(tabName) {
     // Special logic for logs
     if (tabName === 'logs' && window.renderSystemLogs) {
         window.renderSystemLogs();
+    }
+
+    if (tabName === 'records' && window.loadPlaybackRecords) {
+        window.loadPlaybackRecords();
     }
 }
 

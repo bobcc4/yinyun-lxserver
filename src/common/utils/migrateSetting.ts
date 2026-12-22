@@ -64,7 +64,6 @@ export default (setting: any): Partial<LX.AppSetting> => {
     setting['player.isMediaDeviceRemovedStopPlay'] = setting.player?.isMediaDeviceRemovedStopPlay
     setting['player.isShowLyricTranslation'] = setting.player?.isShowLyricTranslation
     setting['player.isShowLyricRoma'] = setting.player?.isShowLyricRoma
-    setting['player.isS2t'] = setting.player?.isS2t
     setting['player.isPlayLxlrc'] = setting.player?.isPlayLxlrc
     setting['player.isSavePlayTime'] = setting.player?.isSavePlayTime
     setting['player.audioVisualization'] = setting.player?.audioVisualization

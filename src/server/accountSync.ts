@@ -21,6 +21,8 @@ interface AccountSyncData {
   sources: AccountSyncSource[]
   favoriteArtists: unknown[]
   favoriteAlbums: unknown[]
+  subsonic?: Record<string, unknown>
+  radioStations?: unknown[]
 }
 
 export interface AccountSyncSnapshot {
@@ -73,6 +75,11 @@ const normalizeObject = (value: unknown, field: string) => {
   return JSON.parse(JSON.stringify(value)) as Record<string, unknown>
 }
 
+const normalizeOptionalObject = (value: unknown, field: string): Record<string, unknown> | undefined => {
+  if (value == null) return undefined
+  return normalizeObject(value, field)
+}
+
 const normalizeLists = (value: unknown): LX.Sync.List.ListData => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('lists must be an object')
   const lists = value as Partial<LX.Sync.List.ListData>
@@ -97,6 +104,11 @@ const normalizeArray = (value: unknown, field: string): unknown[] => {
   return JSON.parse(JSON.stringify(value)) as unknown[]
 }
 
+const normalizeOptionalArray = (value: unknown, field: string): unknown[] | undefined => {
+  if (value == null) return undefined
+  return normalizeArray(value, field)
+}
+
 const normalizeData = (value: unknown): AccountSyncData => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('snapshot data is required')
   const data = value as Partial<AccountSyncData>
@@ -108,6 +120,8 @@ const normalizeData = (value: unknown): AccountSyncData => {
     sources: normalizeSources(data.sources),
     favoriteArtists: normalizeArray(data.favoriteArtists, 'favoriteArtists'),
     favoriteAlbums: normalizeArray(data.favoriteAlbums, 'favoriteAlbums'),
+    subsonic: normalizeOptionalObject(data.subsonic, 'subsonic'),
+    radioStations: normalizeOptionalArray(data.radioStations, 'radioStations'),
   }
 }
 
@@ -131,6 +145,9 @@ const getRevision = (data: AccountSyncData) => crypto
 
 export const buildAccountSyncSnapshot = async (username: string): Promise<AccountSyncSnapshot> => {
   const userSpace = getUserSpace(username)
+  const subsonic = readJsonObject(path.join(userSpace.dataManage.userDir, File.subsonicJSON))
+  const radioFile = readJsonObject(path.join(userSpace.dataManage.userDir, File.radioStationsJSON))
+  const radioStations = Array.isArray(radioFile.stations) ? radioFile.stations : []
   const data: AccountSyncData = {
     lists: await userSpace.listManage.getListData(),
     dislikeRules: await userSpace.dislikeManage.getDislikeRules(),
@@ -139,15 +156,18 @@ export const buildAccountSyncSnapshot = async (username: string): Promise<Accoun
     sources: exportOwnedSourcesForSync(username),
     favoriteArtists: readJsonArray(path.join(userSpace.dataManage.userDir, 'library', 'artists.json')),
     favoriteAlbums: readJsonArray(path.join(userSpace.dataManage.userDir, 'library', 'albums.json')),
+    ...(Object.keys(subsonic).length ? { subsonic } : {}),
+    ...(radioStations.length ? { radioStations } : {}),
   }
   const stats = getStats(data)
   const hasSettings = Object.keys(data.settings).length > 0 || Object.keys(data.soundEffects).length > 0
+  const hasSubsonicState = Object.keys(subsonic).length > 0 || radioStations.length > 0
   return {
     schemaVersion: ACCOUNT_SYNC_SCHEMA_VERSION,
     username,
     exportedAt: new Date().toISOString(),
     revision: getRevision(data),
-    empty: stats.playlists === 0 && stats.tracks === 0 && stats.dislikeRules === 0 && stats.sources === 0 && stats.favoriteArtists === 0 && stats.favoriteAlbums === 0 && !hasSettings,
+    empty: stats.playlists === 0 && stats.tracks === 0 && stats.dislikeRules === 0 && stats.sources === 0 && stats.favoriteArtists === 0 && stats.favoriteAlbums === 0 && !hasSettings && !hasSubsonicState,
     stats,
     data,
   }
@@ -183,6 +203,12 @@ export const restoreAccountSyncSnapshot = async (
   writeJsonAtomic(path.join(userSpace.dataManage.userDir, File.userSoundEffectsJSON), data.soundEffects)
   writeJsonAtomic(path.join(userSpace.dataManage.userDir, 'library', 'artists.json'), data.favoriteArtists)
   writeJsonAtomic(path.join(userSpace.dataManage.userDir, 'library', 'albums.json'), data.favoriteAlbums)
+  if (data.subsonic !== undefined) {
+    writeJsonAtomic(path.join(userSpace.dataManage.userDir, File.subsonicJSON), data.subsonic)
+  }
+  if (data.radioStations !== undefined) {
+    writeJsonAtomic(path.join(userSpace.dataManage.userDir, File.radioStationsJSON), { stations: data.radioStations })
+  }
   await restoreOwnedSourcesFromSync(username, data.sources)
 
   return buildAccountSyncSnapshot(username)

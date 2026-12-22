@@ -62,9 +62,12 @@ const config: LX.Config = {
   'subsonic.onlineSearchMode': 'fallback', // 在线搜索模式: fallback | merge | local_only
   'subsonic.onlineSearchSources': 'tx,wy,kw,kg,mg', // 在线搜索默认平台
   'subsonic.lyricTranslation': true, // 是否在 Subsonic 歌词中包含翻译
+  'subsonic.publicLyricFallback': true, // Subsonic 歌词未命中时启用公开词库兜底
   'singer.sourcePriority': ['tx', 'wy'], // 歌手信息源优先级
   'artist.maxFetchPages': 20, // 歌手歌曲最大抓取页数
   'cache.namingPattern': 'simple', // 缓存命名规则
+  'cache.maxAgeDays': 14, // 播放缓存按天清理（0 表示关闭）
+  'cache.unplayedMaxAgeDays': 7, // 未播放缓存优先清理天数（0 表示关闭）
   'system.allowUnsafeVM': false, // 是否允许运行 VM 模式自定义源脚本
 }
 

@@ -1357,6 +1357,10 @@
                                 class="px-6 py-2 text-sm font-medium text-gray-500 hover:text-emerald-600 border-b-2 border-transparent transition-colors focus:outline-none flex-shrink-0">
                                 逻辑
                             </button>
+                            <button onclick="switchSettingsTab('records')" id="settings-tab-records"
+                                class="px-6 py-2 text-sm font-medium text-gray-500 hover:text-emerald-600 border-b-2 border-transparent transition-colors focus:outline-none flex-shrink-0">
+                                记录
+                            </button>
                             <button onclick="switchSettingsTab('logs')" id="settings-tab-logs"
                                 class="px-6 py-2 text-sm font-medium text-gray-500 hover:text-emerald-600 border-b-2 border-transparent transition-colors focus:outline-none flex-shrink-0">
                                 日志
@@ -1843,6 +1847,28 @@
                                             <input type="checkbox" id="setting-enable-server-lyric-cache"
                                                 class="sr-only peer"
                                                 onchange="updateSetting('enableServerLyricCache', this.checked)">
+                                            <div
+                                                class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 transition-all">
+                                            </div>
+                                        </label>
+                                    </div>
+
+                                    <!-- Public Lyric Fallback Setting -->
+                                    <div class="flex items-center justify-between pb-3 border-b t-border-main">
+                                        <div>
+                                            <div class="text-sm font-bold t-text-main flex items-center">
+                                                公开词库歌词兜底
+                                                <span class="setting-tooltip-trigger ml-1">
+                                                    <i class="fas fa-question-circle"></i>
+                                                    <span
+                                                        class="setting-tooltip-content">平台和本地歌词都没有结果时，按歌名与歌手尝试 LyricsPlus、LRCLIB 等公开词库；保持原版歌词，不做简繁转换。</span>
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <label class="relative inline-flex items-center cursor-pointer">
+                                            <input type="checkbox" id="setting-enable-public-lyric-fallback"
+                                                class="sr-only peer"
+                                                onchange="updateSetting('enablePublicLyricFallback', this.checked)">
                                             <div
                                                 class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 transition-all">
                                             </div>
@@ -3068,6 +3094,55 @@
                             </div>
                             <!-- Mobile bottom spacer -->
                             <div class="pb-36 md:pb-4"></div>
+                        </div>
+
+                        <!-- Playback Records Settings Panel -->
+                        <div id="settings-panel-records" class="hidden space-y-6 animate-fade-in">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h3 class="font-bold t-text-main text-lg flex items-center">
+                                        <i class="fas fa-clock-rotate-left mr-2 text-emerald-500"></i> 播放记录
+                                    </h3>
+                                    <p class="text-xs t-text-muted mt-1">来自 Subsonic 客户端和 Web 播放器的服务端播放记录。</p>
+                                </div>
+                                <button onclick="loadPlaybackRecords()"
+                                    class="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs transition-colors whitespace-nowrap shadow-sm">
+                                    <i class="fas fa-sync-alt mr-1"></i>刷新
+                                </button>
+                            </div>
+
+                            <div id="playback-records-unauth"
+                                class="hidden t-bg-main rounded-xl border t-border-main p-6 text-center text-sm t-text-muted">
+                                请先在设置中登录，才能查看服务端播放记录。
+                            </div>
+
+                            <div id="playback-stats-card"
+                                class="hidden t-bg-panel rounded-xl border t-border-main p-4 sm:p-5">
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                    <h4 class="text-sm font-bold t-text-main flex items-center gap-2">
+                                        <i class="fas fa-chart-simple text-emerald-500"></i> 听歌统计
+                                    </h4>
+                                    <span class="text-[10px] t-text-muted">累计与客户端</span>
+                                </div>
+                                <div id="playback-stats-summary" class="text-xs t-text-muted mb-3"></div>
+                                <div id="playback-stats-clients" class="text-xs"></div>
+                            </div>
+
+                            <div id="playback-history-card"
+                                class="t-bg-panel rounded-xl border t-border-main p-4 sm:p-5">
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                    <h4 class="text-sm font-bold t-text-main flex items-center gap-2">
+                                        <i class="fas fa-history text-emerald-500"></i> 最近播放
+                                    </h4>
+                                    <button onclick="clearPlaybackHistory()"
+                                        class="px-2.5 py-1 text-[11px] rounded-lg border border-red-200 text-red-500 hover:bg-red-50 transition-colors">
+                                        清空历史
+                                    </button>
+                                </div>
+                                <div id="playback-history-list" class="space-y-2 text-sm t-text-muted">
+                                    暂无记录
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Logs Settings Panel -->
