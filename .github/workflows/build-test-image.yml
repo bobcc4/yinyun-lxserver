@@ -1,0 +1,22 @@
+name: Build v2.1.0 test image
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build image
+        run: docker buildx build --platform linux/amd64 --load -t yinyun-v2.1.0-test:local .
+      - name: Save image
+        run: |
+          docker save yinyun-v2.1.0-test:local | gzip -1 > yinyun-v2.1.0-image.tar.gz
+          sha256sum yinyun-v2.1.0-image.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yinyun-v2.1.0-image
+          path: yinyun-v2.1.0-image.tar.gz
+          retention-days: 1
